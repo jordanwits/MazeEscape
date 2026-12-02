@@ -46,7 +46,8 @@ public class HarmonicaItem : GrabbableInventoryItem
     [SerializeField, Min(0.01f)] float raiseSeconds = 0.22f;
 
     [Tooltip("The lip line relative to the head bone, in face axes (x = right, y = up, z = forward), metres. "
-             + "Measured off the Survivalist head mesh; all four player characters share that rig.")]
+             + "Measured off the Survivalist head mesh. A character with a PlayerMouthFrame uses its own values "
+             + "instead of this and the two face axes below.")]
     [SerializeField] Vector3 mouthInFace = new Vector3(-0.005f, 0.027f, 0.142f);
 
     [Tooltip("Head-bone-local direction the face looks along (Survivalist rig: -Y).")]
@@ -120,22 +121,25 @@ public class HarmonicaItem : GrabbableInventoryItem
     /// The harmonica's pose up at the mouth: on the lips, level, its length across the mouth and the holes facing
     /// it. Built in the head's frame, so it stays at the mouth however the head is turned. With
     /// <paramref name="firstPersonView"/> it is moved into view for the player holding it (see
-    /// <see cref="firstPersonOffsetInFace"/>).
+    /// <see cref="firstPersonOffsetInFace"/>). <paramref name="mouthFrame"/> is the holder's own face frame and mouth
+    /// position; without one, this item's values (the Survivalist head) are used.
     /// </summary>
-    public bool TryGetPlayPose(Transform head, bool firstPersonView, out Vector3 position, out Quaternion rotation)
+    public bool TryGetPlayPose(Transform head, PlayerMouthFrame mouthFrame, bool firstPersonView,
+        out Vector3 position, out Quaternion rotation)
     {
         position = default;
         rotation = Quaternion.identity;
         if (head == null)
             return false;
 
-        Vector3 forward = head.rotation * faceForwardInHead;
-        Vector3 up = head.rotation * faceUpInHead;
+        bool own = mouthFrame != null;
+        Vector3 forward = head.rotation * (own ? mouthFrame.FaceForwardInHead : faceForwardInHead);
+        Vector3 up = head.rotation * (own ? mouthFrame.FaceUpInHead : faceUpInHead);
         if (forward.sqrMagnitude < 1e-6f || up.sqrMagnitude < 1e-6f)
             return false;
 
         Quaternion face = Quaternion.LookRotation(forward.normalized, up.normalized);
-        Vector3 local = mouthInFace
+        Vector3 local = (own ? mouthFrame.MouthInFace : mouthInFace)
             + new Vector3(lateralShift, 0f, _mouthpieceDepth - lipPress)
             + (firstPersonView ? firstPersonOffsetInFace : Vector3.zero);
         position = head.position + face * local;

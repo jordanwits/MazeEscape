@@ -578,6 +578,7 @@ GameObject:
   - component: {fileID: 8831005791512963758}
   - component: {fileID: 7352737701231440508}
   - component: {fileID: 1316933792244572658}
+  - component: {fileID: 3153473354989958670}
   m_Layer: 8
   m_Name: Player_Tourist_Violet
   m_TagString: Player
@@ -1369,6 +1370,21 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::TwoHandFingerCurl
   openAmount: 1
   onlyWhenTwoHandHold: 1
+--- !u!114 &3153473354989958670
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1841615848197696649}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c717545cb3449db47826a07f66ffe579, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PlayerMouthFrame
+  faceForwardInHead: {x: 0, y: 0, z: 1}
+  faceUpInHead: {x: 0, y: 1, z: 0}
+  mouthInFace: {x: 0, y: 0.015, z: 0.15}
 --- !u!1 &1892200636117971015
 GameObject:
   m_ObjectHideFlags: 0

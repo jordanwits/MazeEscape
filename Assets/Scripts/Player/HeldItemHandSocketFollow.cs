@@ -65,6 +65,7 @@ public class HeldItemHandSocketFollow : MonoBehaviour
         if (playerController == null)
             playerController = GetComponent<PlayerController>();
         _ragdoll = GetComponent<PlayerRagdollController>();
+        _mouthFrame = GetComponent<PlayerMouthFrame>();
     }
 
     void OnDisable()
@@ -187,6 +188,7 @@ public class HeldItemHandSocketFollow : MonoBehaviour
     // ---------- harmonica: raised to the mouth while playing ----------
 
     Transform _headBone;
+    PlayerMouthFrame _mouthFrame; // optional; this character's face axes and mouth on its head bone
     Transform _lowerArmR;
     bool _fistAxesCached;
     Vector3 _fistTunnelInHand;   // little-finger knuckle -> index knuckle, hand-local
@@ -217,7 +219,7 @@ public class HeldItemHandSocketFollow : MonoBehaviour
             return;
 
         bool firstPersonView = playerController != null && playerController.IsFirstPersonViewOwner;
-        if (!harmonica.TryGetPlayPose(_headBone, firstPersonView, out Vector3 playPos, out Quaternion playRot))
+        if (!harmonica.TryGetPlayPose(_headBone, _mouthFrame, firstPersonView, out Vector3 playPos, out Quaternion playRot))
             return;
 
         float w = harmonica.PlayPoseWeight;

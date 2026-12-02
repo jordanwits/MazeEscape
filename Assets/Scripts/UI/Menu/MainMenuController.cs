@@ -88,7 +88,6 @@ public sealed class MainMenuController : MonoBehaviour
         public Image Background;
         public Image Outline;
         public Image Portrait;
-        public TextMeshProUGUI Name;
         public Image Ledge;
     }
 
@@ -779,32 +778,16 @@ public sealed class MainMenuController : MonoBehaviour
             Image bg = MenuWidgets.CreateRoundedMaskedFill(plate, "Bg", PortraitRadius,
                 MenuTheme.WithAlpha(MenuTheme.Tile, 0.92f), true);
 
+            // No name: the characters are told apart by their portraits alone (user's call, 2026-12-02), so the
+            // portrait fills the whole plate.
             Image portrait = MenuWidgets.CreateImage(bg.transform, "Portrait", character != null ? character.Portrait : null, Color.white);
             RectTransform portraitRt = portrait.rectTransform;
             portraitRt.anchorMin = new Vector2(0f, 0f);
             portraitRt.anchorMax = new Vector2(1f, 1f);
-            portraitRt.offsetMin = new Vector2(3f, 40f);
+            portraitRt.offsetMin = new Vector2(3f, 3f);
             portraitRt.offsetMax = new Vector2(-3f, -3f);
             portrait.type = Image.Type.Simple;
             portrait.preserveAspect = true;
-
-            Image shade = MenuWidgets.CreateImage(bg.transform, "Shade", MenuTheme.VerticalGradient(), MenuTheme.WithAlpha(MenuTheme.Ink, 0.9f));
-            RectTransform shadeRt = shade.rectTransform;
-            shadeRt.anchorMin = new Vector2(0f, 0f);
-            shadeRt.anchorMax = new Vector2(1f, 0f);
-            shadeRt.pivot = new Vector2(0.5f, 0f);
-            shadeRt.anchoredPosition = new Vector2(0f, 38f);
-            shadeRt.sizeDelta = new Vector2(-6f, 42f);
-
-            TextMeshProUGUI name = MenuWidgets.CreateText(plate, "Name",
-                character != null ? character.DisplayName : ("SURVIVOR " + (i + 1)), 13f, MenuTheme.Bone,
-                MenuWidgets.FontKind.Display, TextAlignmentOptions.Center, 2f);
-            RectTransform nameRt = name.rectTransform;
-            nameRt.anchorMin = new Vector2(0f, 0f);
-            nameRt.anchorMax = new Vector2(1f, 0f);
-            nameRt.pivot = new Vector2(0.5f, 0f);
-            nameRt.anchoredPosition = new Vector2(0f, 11f);   // centred in the band now the owner line is gone
-            nameRt.sizeDelta = new Vector2(0f, 18f);
 
             Image outline = MenuWidgets.CreateImage(plate, "Outline", MenuTheme.RoundedOutline(PortraitRadius, 1.8f), MenuTheme.WithAlpha(MenuTheme.Bone, 0.30f));
             outline.rectTransform.SetStretch();
@@ -842,7 +825,6 @@ public sealed class MainMenuController : MonoBehaviour
                 Background = bg,
                 Outline = outline,
                 Portrait = portrait,
-                Name = name,
                 Ledge = ledge,
             };
         }
@@ -860,7 +842,7 @@ public sealed class MainMenuController : MonoBehaviour
         {
             CharacterCard cardUi = _characterCards[i];
 
-            // Ownership reads off the plate itself — amber frame/name/ledge for yours, greyed
+            // Ownership reads off the plate itself — amber frame/ledge for yours, greyed
             // portrait for someone else's. No badges or status lines.
             bool taken = false;
             bool mine = false;
@@ -885,9 +867,6 @@ public sealed class MainMenuController : MonoBehaviour
                 cardUi.Background.color = mine
                     ? MenuTheme.WithAlpha(new Color(0.20f, 0.17f, 0.09f, 1f), 0.95f)
                     : MenuTheme.WithAlpha(MenuTheme.Tile, 0.92f);
-
-            if (cardUi.Name != null)
-                cardUi.Name.color = mine ? MenuTheme.AmberBright : (taken ? MenuTheme.Mist : MenuTheme.Bone);
 
             if (cardUi.Ledge != null)
                 cardUi.Ledge.color = mine ? MenuTheme.WithAlpha(MenuTheme.Amber, 0.9f) : Color.clear;
