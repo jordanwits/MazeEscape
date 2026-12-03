@@ -4987,11 +4987,15 @@ public partial class ProceduralMazeCoordinator : MonoBehaviour
             grabbable.AssignNetworkItemId(ComputeMazeItemPickupId(mazeSeed, cell, markerIndex, prefabIndex));
 
         // Loot spawns as a stack rather than a single unit, matching MazeChest: a full pack of glowsticks,
-        // or enough flare rounds for one full reload.
+        // enough flare rounds for one full reload, or a full three of either grenade.
         if (instance.TryGetComponent(out GlowstickItem glowstick))
             glowstick.SetStackCount(GlowstickItem.MaxStack);
         else if (instance.TryGetComponent(out FlareAmmoItem flareAmmo))
             flareAmmo.SetStackCount(FlareAmmoItem.LootStackSize);
+        else if (instance.TryGetComponent(out FlashbangItem flashbang))
+            flashbang.SetStackCount(FlashbangItem.MaxStack);
+        else if (instance.TryGetComponent(out DecoyGrenadeItem decoy))
+            decoy.SetStackCount(DecoyGrenadeItem.MaxStack);
 
         ApplyMazeItemPickupAtRest(instance);
     }
