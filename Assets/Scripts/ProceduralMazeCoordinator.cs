@@ -161,8 +161,12 @@ public partial class ProceduralMazeCoordinator : MonoBehaviour
     // The exit hall piece instantiated this build (null when the single-cell fallback finish was used). The
     // final boss spawns at the MutantBossSpawnMarker inside it — see TrySpawnFinalBoss. Cleared per build.
     Transform _exitHallInstance;
-    string _lastServerMazeBuildSceneName;
-    int _lastServerMazeBuildSeed = int.MinValue;
+    // The loaded scene instance (Scene.handle, not its name) the server last built into, and with which seed. A
+    // reload of the same scene gets a new handle and a fresh, empty scene — matching by name skipped the build
+    // when a run started again in the section the previous one ended in, leaving no floor at all.
+    bool _hasLastServerMazeBuild;
+    int _lastServerMazeBuildSceneHandle;
+    int _lastServerMazeBuildSeed;
     Dictionary<string, ProceduralMazeConfig> _sectionConfigsByTargetScene;
     bool _sectionConfigsIndexed;
     // The registered exit-elevator sync prefab (see TrySpawnElevatorFinishSyncIfPresent). Cached because a
@@ -515,7 +519,8 @@ public partial class ProceduralMazeCoordinator : MonoBehaviour
 
         if (IsServerListening())
         {
-            _lastServerMazeBuildSceneName = scene.name;
+            _hasLastServerMazeBuild = true;
+            _lastServerMazeBuildSceneHandle = scene.handle;
             _lastServerMazeBuildSeed = seed;
         }
 
@@ -1235,9 +1240,28 @@ public partial class ProceduralMazeCoordinator : MonoBehaviour
         if (!IsServerListening())
             return false;
 
-        return _lastServerMazeBuildSeed == seed
-            && !string.IsNullOrEmpty(_lastServerMazeBuildSceneName)
-            && string.Equals(_lastServerMazeBuildSceneName, scene.name, StringComparison.Ordinal);
+        return _hasLastServerMazeBuild
+            && _lastServerMazeBuildSeed == seed
+            && _lastServerMazeBuildSceneHandle == scene.handle;
+    }
+
+    /// <summary>
+    /// Server, when a run ends and the session goes back to the lobby: the next run gets a fresh seed (the
+    /// session-start seed would otherwise replay the same mazes every run) and forgets the last build.
+    /// </summary>
+    public void ServerBeginNewRun()
+    {
+        if (!IsServerListening())
+            return;
+
+        _hasLastServerMazeBuild = false;
+
+        EnsureConfigForScene(SceneManager.GetActiveScene().name);
+        if (_config == null || !_config.EnableGeneration)
+            return;
+
+        _currentSeed = _config.RandomizeHostSeed ? UnityEngine.Random.Range(int.MinValue, int.MaxValue) : _config.OfflineSeed;
+        _hasCurrentSeed = true;
     }
 
     /// <summary>

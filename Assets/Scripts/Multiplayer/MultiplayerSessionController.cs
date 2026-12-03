@@ -728,6 +728,8 @@ public class MultiplayerSessionController : MonoBehaviour
             return false;
         }
 
+        // A new maze seed for the next run, and no memory of this run's last build.
+        mazeCoordinator?.ServerBeginNewRun();
         ServerResetLobbyForNextRun();
         UpdateStatus("Back in the lobby.");
         return true;
