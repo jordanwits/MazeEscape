@@ -115,6 +115,22 @@ public class JailorCarryArmLayer : MonoBehaviour
     }
 
     /// <summary>
+    /// The weights only count while the animator evaluates, between Update and LateUpdate. In between frames they are
+    /// put back to 0, which is when NetworkAnimator looks at them: it would send every change of weight, together with
+    /// whatever state it last stored for the layer, and that throws joined clients out of the reach in the middle of a
+    /// grab. Every peer fades the arms by itself anyway.
+    /// </summary>
+    void LateUpdate()
+    {
+        if (animator == null)
+            return;
+        if (_layerIndex >= 0)
+            animator.SetLayerWeight(_layerIndex, 0f);
+        if (_grabLayerIndex >= 0)
+            animator.SetLayerWeight(_grabLayerIndex, 0f);
+    }
+
+    /// <summary>
     /// True while the grab layer is in, or crossfading into, the Grab state — and false once it starts
     /// crossfading back out, so the weight ramp and the exit transition fade the reach together.
     /// </summary>

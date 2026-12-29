@@ -28,6 +28,7 @@ public sealed class EnemyBlindEffect : MonoBehaviour
     float _turnSign = 1f;
     float _turnDegreesPerSecond = 90f;
     float _nextTurnShuffleTime;
+    bool _wasBlocked;
 
     public bool IsActive => Time.time < _endTime;
     public float SecondsRemaining => Mathf.Max(0f, _endTime - Time.time);
@@ -144,12 +145,15 @@ public sealed class EnemyBlindEffect : MonoBehaviour
         if (blocked)
         {
             // Turn away hard and give up most of the forward push for this frame, so a blinded enemy paws
-            // along a wall instead of grinding into it.
-            _turnSign = -_turnSign;
+            // along a wall instead of grinding into it. The side is picked once per wall: flipping it every frame
+            // it stays blocked would cancel the turn out and leave him shaking on the spot.
+            if (!_wasBlocked)
+                _turnSign = -_turnSign;
             _turnDegreesPerSecond = MaxTurnDegreesPerSecond;
             _nextTurnShuffleTime = Time.time + Random.Range(0.8f, 1.6f);
             wanderSpeed *= 0.25f;
         }
+        _wasBlocked = blocked;
 
         body.rotation = Quaternion.AngleAxis(_turnSign * _turnDegreesPerSecond * Time.deltaTime, Vector3.up)
             * body.rotation;

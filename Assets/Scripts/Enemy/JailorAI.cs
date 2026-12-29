@@ -29,6 +29,8 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     enum JailDeliveryPhase
     {
         OpeningDoor,
+        /// <summary>At the marker: the put-down clip plays, the prisoner leaves the hand partway through it.</summary>
+        PuttingDown,
         DroppingPlayer,
         ExitingCell,
     }
@@ -138,6 +140,14 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         "Give up on a cell door that never reaches open-and-idle after this long and drop the prisoner where he "
         + "stands — the release teleports them onto the drop marker and seals them either way.")]
     [SerializeField, Min(0.5f)] float jailDoorOpenWaitMaxSeconds = 4f;
+    [Tooltip("Seconds after the put-down starts at which his hand opens (match the clip; the prisoner's feet are then just off the floor).")]
+    [SerializeField, Min(0f)] float putDownReleaseSeconds = 0.67f;
+    [Tooltip("Seconds after the put-down starts at which he turns to leave the cell. Never earlier than the release.")]
+    [SerializeField, Min(0f)] float putDownTotalSeconds = 1.25f;
+    [Tooltip("Farthest (m) from the drop marker the prisoner may be let go straight out of his hand. Farther than this, or with a wall between, they are placed on the marker instead.")]
+    [SerializeField, Min(0f)] float putDownMaxMarkerDistance = 1.6f;
+    [Tooltip("Seconds over which a grabbed player is pulled from where they stood into his closing hand.")]
+    [SerializeField, Min(0f)] float grabPullInSeconds = 0.14f;
     [Tooltip("After dropping a prisoner, the Jailor walks this far past the jail door before returning to patrol.")]
     [SerializeField] float jailExitDistance = 3.25f;
     [SerializeField] float jailExitArrivalDistance = 0.85f;
@@ -227,19 +237,51 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     [SerializeField] float patrolRepathCooldown = 0.9f;
     [SerializeField] float investigationArrivalDistance = 1.2f;
     [SerializeField] float investigationLingerSeconds = 10f;
+    [Tooltip("While searching a spot he stands and looks around for this long before walking to the next one (match the Search clip).")]
+    [SerializeField, Min(0f)] float investigationLookSeconds = 6f;
+    [Tooltip("A look around is not started with less than this left of the search.")]
+    [SerializeField, Min(0f)] float investigationMinLookSeconds = 1.5f;
     [SerializeField] float investigationSearchRadius = 3.5f;
     [SerializeField] float investigationSearchMinWaypointDistance = 1.2f;
     [SerializeField] int investigationSearchSampleAttempts = 10;
     [SerializeField] float chaseLoseLineOfSightSeconds = 2f;
+
+    [Header("Flashbang")]
+    [Tooltip("He stands and reels from the flash for this long before he starts to stumble around (match the Flash Hit clip).")]
+    [SerializeField, Min(0f)] float flashRecoilSeconds = 0.9f;
+    [Tooltip("Fastest he turns while he gropes about blind (degrees per second). Faster than this his feet cannot follow.")]
+    [SerializeField, Min(10f)] float blindTurnSpeed = 75f;
 
     [Header("Animator")]
     [SerializeField] string speedParameter = "Speed";
     [SerializeField] string groundedParameter = "Grounded";
     [SerializeField] string verticalVelocityParameter = "VerticalVelocity";
     [SerializeField] string grabStateName = "Grab";
-    [Tooltip("Bool set true while carrying a player; drives the 'Carry Hold' override layer (right arm held out) via JailorCarryArmLayer on all peers.")]
+    [Tooltip("Bool set true while carrying a player; switches to the carrying clips on all peers.")]
     [SerializeField] string carryingBoolParameter = "Carrying";
     [SerializeField] string jumpTriggerParameter = "Jump";
+    [Tooltip("Bool, true while a flashbang has him blind.")]
+    [SerializeField] string blindedBoolParameter = "Blinded";
+    [Tooltip("Bool, true for the first moment of a flash (the recoil), then the stumble takes over.")]
+    [SerializeField] string reelingBoolParameter = "Reeling";
+    [Tooltip("Bool, true while he stands and looks around for someone he lost or heard.")]
+    [SerializeField] string searchingBoolParameter = "Searching";
+    [Tooltip("Bool, true while he puts a prisoner down.")]
+    [SerializeField] string puttingDownBoolParameter = "PuttingDown";
+    [Tooltip("Float, playback speed of the walking and running states: his real speed over the speed the clip was made for, so the feet stay on the floor.")]
+    [SerializeField] string gaitRateParameter = "GaitRate";
+    [Tooltip("Speeds (m/s) the patrol, chase, carry and stumble clips are animated at.")]
+    [SerializeField, Min(0.1f)] float walkClipSpeed = 2.2f;
+    [SerializeField, Min(0.1f)] float runClipSpeed = 4f;
+    [SerializeField, Min(0.1f)] float carryClipSpeed = 6f;
+    [SerializeField, Min(0.1f)] float staggerClipSpeed = 1f;
+    [Tooltip("Seconds into the jump clips at which his feet land. The clip is slowed or sped up so this falls on the end of the actual jump.")]
+    [SerializeField, Min(0.1f)] float jumpClipLandingSeconds = 0.53f;
+    [Tooltip("Speed parameter at which he purely patrols (x) and purely chases (y). In between the two clips are blended in step. Written by JailorModelSetup, as are the lengths of both clips in seconds below.")]
+    [SerializeField] Vector2 moveBlendSpeeds = new Vector2(0.55f, 1f);
+    [SerializeField] Vector2 moveClipSeconds = new Vector2(2.6f, 1.733f);
+    [SerializeField] string carryRunStateName = "Carry Run";
+    [SerializeField] string staggerStateName = "Stagger";
     [Tooltip("Use actual horizontal move speed for the blend tree (matches feet). 0 = instant; higher = less flicker between idle and move.")]
     [SerializeField] float animatorSpeedLerp = 12f;
     [Tooltip("Below this normalized speed, treat movement as idle to avoid idle/walk chatter.")]
@@ -250,15 +292,16 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     [SerializeField] AudioClip jailorLaughClip;
     [SerializeField, Range(0f, 1f)] float jailorLaughVolume = 0.3f;
     [SerializeField] AudioSource jailorLaughAudioSource;
-    [Tooltip("Single jailor footstep clip. Trigger timing still uses the same walk/run animation phases.")]
+    [Tooltip("Single jailor footstep clip. It is triggered by the step phases below.")]
     [SerializeField] AudioClip jailorFootstepClip;
     [SerializeField, Range(0f, 1f)] float jailorFootstepVolume = 0.45f;
     [SerializeField] AudioSource jailorFootstepAudioSource;
     [SerializeField] float jailorMinFootstepMoveSpeed = 0.2f;
-    [Tooltip("Normalized animation times where walk footsteps should fire (x and y in 0-1).")]
-    [SerializeField] Vector2 jailorWalkFootstepPhases = new Vector2(0.13f, 0.63f);
-    [Tooltip("Normalized animation times where run footsteps should fire (x and y in 0-1).")]
-    [SerializeField] Vector2 jailorRunFootstepPhases = new Vector2(0.1f, 0.6f);
+    [Tooltip("When in each clip (0-1) a foot comes down. Written by JailorModelSetup from the clips themselves.")]
+    [SerializeField] float[] walkStepPhases = { 0.13f, 0.63f };
+    [SerializeField] float[] runStepPhases = { 0.1f, 0.6f };
+    [SerializeField] float[] carryRunStepPhases = { 0.1f, 0.6f };
+    [SerializeField] float[] staggerStepPhases = { 0.1f, 0.35f, 0.6f, 0.85f };
 
     [Header("Off-mesh jump")]
     [Tooltip("Seconds to traverse a pit NavMeshLink at Off-mesh jump reference span (wider links scale up to min/max).")]
@@ -299,6 +342,13 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     bool _hasGrabTriggerParameter = true;
     bool _hasJumpTriggerParameter = true;
     bool _hasCarryingParameter = true;
+    bool _hasBlindedParameter;
+    bool _hasReelingParameter;
+    bool _hasSearchingParameter;
+    bool _hasPuttingDownParameter;
+    bool _hasGaitRateParameter;
+    int _carryRunStateHash;
+    int _staggerStateHash;
     bool _loggedMissingAnimatorParams;
     bool _loggedMissingJumpTriggerParam;
     const string EnemyLayerName = "Enemy";
@@ -320,13 +370,16 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     }
 
     NetworkObject _networkObject;
-    NetworkAnimator _networkAnimator;
     NetworkJailorAvatar _networkJailorAvatar;
     int _grabStateHash;
     /// <summary>Layer holding the Grab state (the upper-body "Grab Reach" layer); -1 until resolved.</summary>
     int _grabLayerIndex = -1;
     bool _grabAttachCompleted;
     float _grabbingStartedTime;
+    /// <summary>Where the grabbed player stood when the hand closed; LateUpdate eases them from here into it.</summary>
+    Vector3 _grabPullInFromPosition;
+    Quaternion _grabPullInFromRotation = Quaternion.identity;
+    float _grabPullInStartedTime = float.NegativeInfinity;
     /// <summary>World radius of the grab target's capsule, so the lunge stops at body contact instead of shoving.</summary>
     float _grabTargetRadius;
     bool _enteredCarrying;
@@ -361,6 +414,8 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     float _investigationLingerEndTime;
     bool _hasInvestigationSearchDestination;
     Vector3 _investigationSearchDestination;
+    float _investigationLookUntil = float.NegativeInfinity;
+    float _flashRecoilUntil = float.NegativeInfinity;
     float _chaseLineOfSightLostSince = -1f;
     int _lastFootstepAnimStateHash;
     float _lastFootstepAnimNormalizedTime;
@@ -381,6 +436,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     float _jailExitStartedTime;
     bool _resumeCarryWhenJailDoorOpens;
     float _jailDoorOpenWaitStartedTime;
+    float _putDownStartedTime;
     float _nextJailDoorHandoffAllowedTime;
     Vector3 _jailDoorSwingCenter;
     float _jailDoorSwingRadius;
@@ -407,6 +463,8 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         ApplyAgentSettings();
         EnsurePatrolPathScratch();
         _grabStateHash = Animator.StringToHash(grabStateName);
+        _carryRunStateHash = Animator.StringToHash(carryRunStateName);
+        _staggerStateHash = Animator.StringToHash(staggerStateName);
         _chaseWallIgnoreLayers = BuildActorLayerMask();
 
         // Registered from Awake/OnDestroy, NOT OnEnable/OnDisable: observers run this component DISABLED
@@ -560,6 +618,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         _investigationLingerEndTime = 0f;
         _hasInvestigationSearchDestination = false;
         _investigationSearchDestination = Vector3.zero;
+        _investigationLookUntil = float.NegativeInfinity;
         _investigationSpeedOverride = 0f;
     }
 
@@ -610,13 +669,26 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             _grabAttachCompleted
             && carryAttach != null
             && _targetHealth != null
-            && (_state == JailorState.Carrying
-                || (_state == JailorState.JailDelivery && _jailDeliveryPhase == JailDeliveryPhase.OpeningDoor));
+            && (_state == JailorState.Grabbing
+                || _state == JailorState.Carrying
+                || (_state == JailorState.JailDelivery
+                    && !_jailDropApplied
+                    && (_jailDeliveryPhase == JailDeliveryPhase.OpeningDoor
+                        || _jailDeliveryPhase == JailDeliveryPhase.PuttingDown)));
         if (!useCarryPose)
             return;
 
         Transform pt = _targetHealth.transform;
         GetCarriedPlayerWorldPose(out Vector3 worldPos, out Quaternion worldRot);
+        // The hand closes on someone who may stand up to grabAttachReachSlack beyond it: draw them in instead of
+        // snapping them across the gap.
+        float pull = grabPullInSeconds > 0.001f ? (Time.time - _grabPullInStartedTime) / grabPullInSeconds : 1f;
+        if (pull < 1f)
+        {
+            pull = Mathf.SmoothStep(0f, 1f, pull);
+            worldPos = Vector3.Lerp(_grabPullInFromPosition, worldPos, pull);
+            worldRot = Quaternion.Slerp(_grabPullInFromRotation, worldRot, pull);
+        }
         pt.SetPositionAndRotation(worldPos, worldRot);
         ApplyDesiredLossyScale(pt, _carryPreservedPlayerLossyScale);
     }
@@ -642,7 +714,6 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         if (characterController == null)
             characterController = GetComponent<CharacterController>();
         _networkObject = GetComponent<NetworkObject>();
-        _networkAnimator = GetComponent<NetworkAnimator>();
         _networkJailorAvatar = GetComponent<NetworkJailorAvatar>();
         ConfigureJailorLaughAudioSource();
         ConfigureJailorFootstepAudioSource();
@@ -770,6 +841,25 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         _hasGrabTriggerParameter = HasAnimatorParameter(grabTriggerParameter, AnimatorControllerParameterType.Trigger);
         _hasJumpTriggerParameter = HasAnimatorParameter(jumpTriggerParameter, AnimatorControllerParameterType.Trigger);
         _hasCarryingParameter = HasAnimatorParameter(carryingBoolParameter, AnimatorControllerParameterType.Bool);
+        _hasBlindedParameter = HasAnimatorParameter(blindedBoolParameter, AnimatorControllerParameterType.Bool);
+        _hasReelingParameter = HasAnimatorParameter(reelingBoolParameter, AnimatorControllerParameterType.Bool);
+        _hasSearchingParameter = HasAnimatorParameter(searchingBoolParameter, AnimatorControllerParameterType.Bool);
+        _hasPuttingDownParameter = HasAnimatorParameter(puttingDownBoolParameter, AnimatorControllerParameterType.Bool);
+        _hasGaitRateParameter = HasAnimatorParameter(gaitRateParameter, AnimatorControllerParameterType.Float);
+    }
+
+    /// <summary>
+    /// Fires a trigger on every peer. Goes through <see cref="NetworkJailorAvatar"/>, which owns the
+    /// ServerNetworkAnimator it adds in its own Awake — that runs after this component's Awake, so a reference
+    /// cached here would stay null and the trigger would only ever play on the server.
+    /// </summary>
+    void SetReplicatedAnimatorTrigger(string triggerName)
+    {
+        if (animator == null)
+            return;
+        if (_networkJailorAvatar != null && _networkJailorAvatar.TryServerSetAnimatorTrigger(triggerName))
+            return;
+        animator.SetTrigger(triggerName);
     }
 
     bool HasAnimatorParameter(string parameterName, AnimatorControllerParameterType parameterType)
@@ -789,7 +879,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
 
     /// <summary>
     /// Set server-side; replicated by <see cref="ServerNetworkAnimator"/> (same channel as Speed/Grab).
-    /// <see cref="JailorCarryArmLayer"/> on every peer reads it to blend the held-arm override layer.
+    /// The animator switches to the carrying clips on it, on every peer.
     /// </summary>
     void SetCarryingAnimatorBool(bool value)
     {
@@ -900,7 +990,10 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         // held, so this only paces the expensive search-phase OverlapSphere/rays; chase/grab/carry stay per-frame.
         if (_nextSenseTime < 0f)
             _nextSenseTime = Time.time + Random.Range(0f, Mathf.Max(0f, sensingInterval)); // stagger agents
-        if (sensingInterval <= 0f || Time.time >= _nextSenseTime)
+        // Never while a delivery still holds its prisoner: if that one quits or dies in his hand, the next player in
+        // sight would land in _targetHealth and be delivered in their place.
+        bool holdingForDelivery = _state == JailorState.JailDelivery && !_jailDropApplied;
+        if (!holdingForDelivery && (sensingInterval <= 0f || Time.time >= _nextSenseTime))
         {
             _nextSenseTime = Time.time + Mathf.Max(0f, sensingInterval);
             RefreshTargetFromSightAndHearing();
@@ -1030,12 +1123,9 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             return;
         }
 
-        bool isRunningStep = _intendedMoveSpeed > walkSpeed + 0.05f;
-        Vector2 phases = isRunningStep ? jailorRunFootstepPhases : jailorWalkFootstepPhases;
-
-        bool hitFirst = DidCrossFootstepPhase(_lastFootstepAnimNormalizedTime, normalizedTime, phases.x);
-        bool hitSecond = DidCrossFootstepPhase(_lastFootstepAnimNormalizedTime, normalizedTime, phases.y);
-        bool shouldPlay = hitFirst || hitSecond;
+        bool shouldPlay = false;
+        foreach (float phase in ResolveStepPhases(stateHash))
+            shouldPlay |= DidCrossFootstepPhase(_lastFootstepAnimNormalizedTime, normalizedTime, phase);
 
         _lastFootstepAnimStateHash = stateHash;
         _lastFootstepAnimNormalizedTime = normalizedTime;
@@ -1043,6 +1133,26 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             return;
 
         NotifyFootstepSfx();
+    }
+
+    /// <summary>Foot-down times of the clip that is actually playing.</summary>
+    float[] ResolveStepPhases(int stateHash)
+    {
+        if (stateHash == _staggerStateHash)
+            return staggerStepPhases;
+        if (stateHash == _carryRunStateHash)
+            return carryRunStepPhases;
+        return RunShare > 0.5f ? runStepPhases : walkStepPhases;
+    }
+
+    /// <summary>How much of the chase clip the move state shows right now, 0 = pure patrol.</summary>
+    float RunShare => Mathf.InverseLerp(moveBlendSpeeds.x, moveBlendSpeeds.y, _smoothedAnimSpeed);
+
+    /// <summary>Ground speed of the blended patrol and chase clips. Unity blends both their strides and their lengths.</summary>
+    float MoveClipSpeed()
+    {
+        float metres = Mathf.Lerp(walkClipSpeed * moveClipSeconds.x, runClipSpeed * moveClipSeconds.y, RunShare);
+        return metres / Mathf.Max(0.1f, Mathf.Lerp(moveClipSeconds.x, moveClipSeconds.y, RunShare));
     }
 
     static bool DidCrossFootstepPhase(float previousNormalizedTime, float currentNormalizedTime, float phase)
@@ -1326,12 +1436,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         if (!_hasJumpTriggerParameter || animator == null)
             return;
 
-        if (_networkAnimator != null
-            && _networkObject != null
-            && _networkObject.IsSpawned)
-            _networkAnimator.SetTrigger(jumpTriggerParameter);
-        else
-            animator.SetTrigger(jumpTriggerParameter);
+        SetReplicatedAnimatorTrigger(jumpTriggerParameter);
     }
 
     Vector3 UpdateOffMeshJumpTraversal()
@@ -1733,24 +1838,9 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             navMeshAgent.ResetPath();
         }
 
-        Vector3 to = _target.position - transform.position;
-        to.y = 0f;
-        if (to.sqrMagnitude > 0.0001f)
-        {
-            Quaternion targetRotation = Quaternion.LookRotation(to.normalized);
-            transform.rotation = targetRotation;
-        }
-
-        if (_hasGrabTriggerParameter && animator != null)
-        {
-            // NetworkAnimator only allows SetTrigger while the NetworkObject is spawned.
-            if (_networkAnimator != null
-                && _networkObject != null
-                && _networkObject.IsSpawned)
-                _networkAnimator.SetTrigger(grabTriggerParameter);
-            else
-                animator.SetTrigger(grabTriggerParameter);
-        }
+        // UpdateGrabbing turns him to the target from the next frame on; the hand only closes much later.
+        if (_hasGrabTriggerParameter)
+            SetReplicatedAnimatorTrigger(grabTriggerParameter);
     }
 
     Vector3 UpdateGrabbing()
@@ -1902,7 +1992,14 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         Vector3 preservedLossyScale = pt.lossyScale;
         _carryPreservedPlayerLossyScale = preservedLossyScale;
 
-        GetCarriedPlayerWorldPose(out Vector3 attachWorldPosition, out Quaternion attachWorldRotation);
+        // They start where they stand; LateUpdate draws them into the closing hand over grabPullInSeconds.
+        _grabPullInFromPosition = pt.position;
+        _grabPullInFromRotation = pt.rotation;
+        _grabPullInStartedTime = Time.time;
+        Vector3 attachWorldPosition = pt.position;
+        Quaternion attachWorldRotation = pt.rotation;
+        if (grabPullInSeconds <= 0.001f)
+            GetCarriedPlayerWorldPose(out attachWorldPosition, out attachWorldRotation);
 
         // NGO: a spawned NetworkObject must never be parented under a plain Transform (e.g. CarryAttach).
         // That triggers OnTransformParentChanged → invalid parent handling and can throw inside Netcode
@@ -2203,7 +2300,11 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
 
     /// <summary>Release the carried player at the jail marker without resuming patrol (jail door sequence continues).</summary>
     /// <param name="sealDroppedPlayerAsJailPrisoner">If true, marks the dropped player as sealed in jail immediately so AI does not re-grab before the door tripwire closes.</param>
-    void ApplyCarryDropRelease(bool applyPostDropChaseCooldown = true, bool sealDroppedPlayerAsJailPrisoner = false)
+    /// <param name="releasePosition">Let the player go here (already a checked floor position) instead of on the drop marker.</param>
+    void ApplyCarryDropRelease(
+        bool applyPostDropChaseCooldown = true,
+        bool sealDroppedPlayerAsJailPrisoner = false,
+        Vector3? releasePosition = null)
     {
         ResumeNavObstacleAvoidanceAfterCarry();
 
@@ -2217,7 +2318,9 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
 
         if (ph != null)
         {
-            if (TryGetSafeDropPosition(ph, out Vector3 safeDrop))
+            if (releasePosition.HasValue)
+                ph.transform.position = releasePosition.Value;
+            else if (TryGetSafeDropPosition(ph, out Vector3 safeDrop))
                 ph.transform.position = safeDrop;
             else
                 ph.transform.position = carryDestination != null ? carryDestination.position : transform.position;
@@ -2282,21 +2385,33 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             navMeshAgent.ResetPath();
         }
 
+        // A prisoner hangs from his outstretched arm: turn to the marker over the next frames (UpdateJailDelivery)
+        // instead of snapping, which would whip them through the wall beside him.
+        FaceJailDropMarker();
+    }
+
+    /// <summary>Turns towards the drop marker at his normal turn speed; true once he faces it.</summary>
+    bool FaceJailDropMarker()
+    {
         Vector3 to = carryDestination != null
             ? carryDestination.position - transform.position
             : Vector3.zero;
         to.y = 0f;
-        if (to.sqrMagnitude > 0.0001f)
-        {
-            Quaternion targetRotation = Quaternion.LookRotation(to.normalized);
-            transform.rotation = targetRotation;
-        }
+        if (to.sqrMagnitude <= 0.0001f)
+            return true;
+
+        Quaternion targetRotation = Quaternion.LookRotation(to.normalized);
+        transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRotation, rotationSpeed * Time.deltaTime);
+        return Quaternion.Angle(transform.rotation, targetRotation) < 2f;
     }
 
     Vector3 UpdateJailDelivery()
     {
         if (_activeJailDoor == null)
         {
+            // The door went away under him: whoever he still holds must not stay parented to a patrolling Jailor.
+            if (_grabAttachCompleted && !_jailDropApplied)
+                ReleaseCarriedPlayerIfNeeded();
             FinishJailDeliveryAndPatrol();
             return Vector3.zero;
         }
@@ -2304,20 +2419,24 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         switch (_jailDeliveryPhase)
         {
             case JailDeliveryPhase.OpeningDoor:
-                return UpdateJailDoorOpening();
+                Vector3 stepBack = UpdateJailDoorOpening();
+                if (_state == JailorState.JailDelivery && !_faceJailDoorWhileClearingSwing)
+                    FaceJailDropMarker(); // while he backs out of the swing ApplyMovement keeps him facing the door
+                return stepBack;
 
+            case JailDeliveryPhase.PuttingDown:
+                if (!_jailDropApplied)
+                    FaceJailDropMarker();
+                if (!_jailDropApplied && Time.time >= _putDownStartedTime + putDownReleaseSeconds)
+                    ReleasePrisonerInJail(TryGetHandReleasePosition(out Vector3 fromHand) ? fromHand : (Vector3?)null);
+                if (_jailDropApplied && Time.time >= _putDownStartedTime + putDownTotalSeconds)
+                    BeginJailExit();
+
+                break;
             case JailDeliveryPhase.DroppingPlayer:
                 if (!_jailDropApplied)
                 {
-                    ApplyCarryDropRelease(false, sealDroppedPlayerAsJailPrisoner: true);
-                    _jailDropApplied = true;
-                    NotifyJailTripwireOfCompletedDelivery();
-                    if (navMeshAgent != null && navMeshAgent.isOnNavMesh)
-                    {
-                        navMeshAgent.isStopped = false;
-                        navMeshAgent.ResetPath();
-                    }
-
+                    ReleasePrisonerInJail(null);
                     BeginJailExit();
                 }
 
@@ -2328,6 +2447,49 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
 
         _intendedMoveSpeed = 0f;
         return Vector3.zero;
+    }
+
+    /// <summary>Opens his hand: the prisoner is sealed in the cell and the door is told to close behind him.</summary>
+    /// <param name="releasePosition">Checked floor position under his hand, or null for the drop marker.</param>
+    void ReleasePrisonerInJail(Vector3? releasePosition)
+    {
+        ApplyCarryDropRelease(false, sealDroppedPlayerAsJailPrisoner: true, releasePosition);
+        _jailDropApplied = true;
+        NotifyJailTripwireOfCompletedDelivery();
+        if (navMeshAgent != null && navMeshAgent.isOnNavMesh)
+        {
+            navMeshAgent.isStopped = false;
+            navMeshAgent.ResetPath();
+        }
+    }
+
+    /// <summary>
+    /// Where the prisoner hangs right now, if that is a sound place to let go: close to the drop marker, on the
+    /// NavMesh, and with nothing between it and the marker (never through the cell wall). They then fall the last
+    /// few centimetres out of his hand instead of jumping to the marker.
+    /// </summary>
+    bool TryGetHandReleasePosition(out Vector3 position)
+    {
+        position = Vector3.zero;
+        if (carryDestination == null || carryAttach == null)
+            return false;
+
+        GetCarriedPlayerWorldPose(out Vector3 hanging, out _);
+        Vector3 toMarker = carryDestination.position - hanging;
+        toMarker.y = 0f;
+        if (toMarker.magnitude > putDownMaxMarkerDistance)
+            return false;
+
+        if (!NavMesh.SamplePosition(hanging, out NavMeshHit under, 0.6f, NavMesh.AllAreas)
+            || !NavMesh.SamplePosition(carryDestination.position, out NavMeshHit marker, 1.5f, NavMesh.AllAreas))
+            return false;
+        Vector3 sideways = under.position - hanging;
+        sideways.y = 0f;
+        if (sideways.magnitude > 0.35f || NavMesh.Raycast(marker.position, under.position, out _, NavMesh.AllAreas))
+            return false;
+
+        position = new Vector3(under.position.x, Mathf.Max(hanging.y, under.position.y + 0.08f), under.position.z);
+        return true;
     }
 
     /// <summary>
@@ -2370,7 +2532,8 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             if (TryResumeCarryApproachAfterJailDoorOpened())
                 return Vector3.zero;
 
-            _jailDeliveryPhase = JailDeliveryPhase.DroppingPlayer;
+            _jailDeliveryPhase = JailDeliveryPhase.PuttingDown;
+            _putDownStartedTime = Time.time;
             _intendedMoveSpeed = 0f;
             return Vector3.zero;
         }
@@ -2695,9 +2858,15 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     /// <summary>One frame of the flashbang stumble — movement, footsteps and animator only.</summary>
     void UpdateBlindWander()
     {
-        Vector3 wander = _blindEffect != null
-            ? _blindEffect.TickWanderVelocity(transform, patrolSpeed)
-            : Vector3.zero;
+        // The flash itself stops him dead: he reels on the spot first, then gropes his way around.
+        Vector3 wander = Vector3.zero;
+        if (_blindEffect != null && Time.time >= _flashRecoilUntil)
+        {
+            Quaternion before = transform.rotation;
+            float speed = _blindEffect.TickWanderVelocity(transform, patrolSpeed).magnitude;
+            transform.rotation = Quaternion.RotateTowards(before, transform.rotation, blindTurnSpeed * Time.deltaTime);
+            wander = transform.forward * speed;
+        }
         _intendedMoveSpeed = wander.magnitude;
         ApplyMovement(wander);
         HandleJailorFootsteps();
@@ -2711,6 +2880,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     public void OnFlashbangBlinded(float seconds)
     {
         ReleaseCarriedPlayerIfNeeded(); // no-ops unless he is grabbing / carrying / delivering
+        _flashRecoilUntil = Time.time + Mathf.Max(0f, flashRecoilSeconds);
 
         ClearTarget();
         _hasInvestigationPoint = false;
@@ -3346,6 +3516,24 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         EnterInvestigating();
     }
 
+    /// <summary>Standing still and searching with his eyes; false the moment anything else takes him over.</summary>
+    bool IsLookingAround =>
+        _state == JailorState.Investigating
+        && _hasInvestigationPoint
+        && _isLingerAtInvestigationPoint
+        && Time.time < _investigationLookUntil;
+
+    /// <summary>Starts a look around if enough of the search is left to be worth stopping for.</summary>
+    bool TryBeginLookingAround()
+    {
+        float until = Mathf.Min(Time.time + investigationLookSeconds, _investigationLingerEndTime);
+        if (until - Time.time < Mathf.Max(0.1f, investigationMinLookSeconds))
+            return false;
+
+        _investigationLookUntil = until;
+        return true;
+    }
+
     void EnterInvestigating()
     {
         if (_state != JailorState.Investigating)
@@ -3386,9 +3574,22 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
                 _isLingerAtInvestigationPoint = false;
                 _hasInvestigationPoint = false;
                 _hasInvestigationSearchDestination = false;
+                _investigationLookUntil = float.NegativeInfinity;
                 EnterPatrol();
                 return Vector3.zero;
             }
+
+            // Stands and looks around, then moves on to another corner of the search area and looks again.
+            if (IsLookingAround)
+            {
+                navMeshAgent.isStopped = true;
+                _intendedMoveSpeed = 0f;
+                return Vector3.zero;
+            }
+
+            // Shorter than the arrival test below: with the approach's stopping distance the agent brakes before
+            // it ever counts as arrived, and he would stand at the first search point for the whole search.
+            navMeshAgent.stoppingDistance = Mathf.Max(0.2f, patrolArrivalDistance * 0.5f);
 
             if (!_hasInvestigationSearchDestination)
             {
@@ -3404,6 +3605,15 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
                     || navMeshAgent.pathStatus == NavMeshPathStatus.PathPartial
                     || navMeshAgent.remainingDistance <= Mathf.Max(0.4f, patrolArrivalDistance * 0.8f)))
             {
+                if (TryBeginLookingAround())
+                {
+                    _hasInvestigationSearchDestination = false;
+                    navMeshAgent.isStopped = true;
+                    navMeshAgent.ResetPath();
+                    _intendedMoveSpeed = 0f;
+                    return Vector3.zero;
+                }
+
                 if (TryPickInvestigationSearchDestination(out Vector3 nextSearchPoint))
                 {
                     _investigationSearchDestination = nextSearchPoint;
@@ -3466,6 +3676,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             _isLingerAtInvestigationPoint = true;
             _investigationLingerEndTime = Time.time + Mathf.Max(0f, investigationLingerSeconds);
             _investigationSpeedOverride = 0f; // arrived; linger/search at the normal patrol pace
+            TryBeginLookingAround();
             navMeshAgent.isStopped = true;
             navMeshAgent.ResetPath();
             return Vector3.zero;
@@ -3652,6 +3863,39 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         animator.SetFloat(speedParameter, _smoothedAnimSpeed);
         animator.SetBool(groundedParameter, characterController != null && characterController.isGrounded);
         animator.SetFloat(verticalVelocityParameter, _verticalVelocity.y);
+        UpdateActionAnimatorParameters(horizontal);
+    }
+
+    /// <summary>
+    /// Everything below is read off the current state each frame rather than set at the start and end of an action,
+    /// so no abort path (flash, death, disconnect, a new sighting) can leave one of them stuck. Bools and floats
+    /// replicate through <see cref="ServerNetworkAnimator"/> and are restored for late joiners, triggers are not.
+    /// </summary>
+    void UpdateActionAnimatorParameters(float horizontalSpeed)
+    {
+        bool blinded = IsBlinded;
+        if (_hasBlindedParameter)
+            animator.SetBool(blindedBoolParameter, blinded);
+        if (_hasReelingParameter)
+            animator.SetBool(reelingBoolParameter, blinded && Time.time < _flashRecoilUntil);
+        if (_hasSearchingParameter)
+            animator.SetBool(searchingBoolParameter, !blinded && IsLookingAround);
+        if (_hasPuttingDownParameter)
+            animator.SetBool(
+                puttingDownBoolParameter,
+                !blinded && _state == JailorState.JailDelivery && _jailDeliveryPhase == JailDeliveryPhase.PuttingDown);
+
+        if (!_hasGaitRateParameter)
+            return;
+        float clipSpeed = blinded ? staggerClipSpeed
+            : _state == JailorState.Carrying ? carryClipSpeed
+            : MoveClipSpeed();
+        // Steps of 0.05: he is never at exactly the clip's speed, and every change of the value goes over the network.
+        float rate = _isTraversingOffMeshJump
+            ? jumpClipLandingSeconds / Mathf.Max(0.1f, _offMeshJumpActiveDuration)
+            : horizontalSpeed / Mathf.Max(0.1f, clipSpeed);
+        rate = Mathf.Round(Mathf.Clamp(rate, 0.45f, 1.35f) * 20f) / 20f;
+        animator.SetFloat(gaitRateParameter, rate);
     }
 
     static readonly float[] NavMeshSnapRadiiDefault = { 2f, 6f, 12f };

@@ -11,7 +11,7 @@ public class NetworkPlayerAvatar : NetworkBehaviour
     [Tooltip("Animator bool on Player controller; true while Jailor is carrying this avatar (owner writes; NetworkAnimator replicates).")]
     [SerializeField] string carriedByJailorAnimatorParameter = "CarriedByJailor";
     [Tooltip("After the server marks this player sealed in a jail cell, the owning client cannot move for this long (look still works).")]
-    [SerializeField] float postJailMovementLockSeconds = 2f;
+    [SerializeField] float postJailMovementLockSeconds = 2.6f;
     [SerializeField] PlayerController playerController;
     [SerializeField] PlayerHealth playerHealth;
     [SerializeField] CharacterController characterController;

@@ -71,6 +71,20 @@ public class NetworkJailorAvatar : NetworkBehaviour
             _serverNetworkAnimator = jailorAnimator.gameObject.AddComponent<ServerNetworkAnimator>();
     }
 
+    /// <summary>
+    /// Server: fire an animator trigger that replicates to every client via <see cref="ServerNetworkAnimator"/>.
+    /// Returns false if it could not route through the network animator (offline, menu backdrop) and the caller
+    /// should set it on the Animator itself. A trigger set directly on the Animator does not replicate.
+    /// </summary>
+    public bool TryServerSetAnimatorTrigger(string triggerName)
+    {
+        if (_serverNetworkAnimator == null || !IsSpawned || string.IsNullOrEmpty(triggerName))
+            return false;
+
+        _serverNetworkAnimator.SetTrigger(triggerName);
+        return true;
+    }
+
     public void PlayPickupLaughSfxForObservers()
     {
         if (!IsServer)
