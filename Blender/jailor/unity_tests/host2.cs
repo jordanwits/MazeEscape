@@ -1,0 +1,2 @@
+var A = System.AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("MultiplayerSessionController")).First(x => x != null); var c = UnityEngine.Object.FindFirstObjectByType(A);
+A.GetMethod("SetLocalPlayerReady").Invoke(c, new object[] { true }); A.GetMethod("StartGameFromLobby").Invoke(c, new object[] { "Level01" }); return "asked for Level01, scene now " + UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;

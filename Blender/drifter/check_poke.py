@@ -1,0 +1,46 @@
+"""Finds every place where something that belongs underneath shows through what covers it: per pose, from 36 directions, on a 4 mm grid.
+A ray that meets the lower layer first and the covering one, facing the same way, less than 12 mm behind it has found one.   check_poke.py [poses] [--least=0.3 cm2]"""
+import pickle, sys, numpy as np
+from tailor import *
+import poses, fit
+from scipy.spatial import cKDTree
+ALL = fit.USE + ["stand", "carry", "reach"]
+RANK = {"eye": 0, "teeth_u": 0, "teeth_l": 0, "gums_u": 0, "gums_l": 0, "tongue": 0, "head": 1, "hand_l": 1, "hand_r": 1, "boot": 1, "sole": 1, "under": 1, "lace": 2, "jeans": 3, "hoodie": 4, "strings": 5, "jacket": 6, "buttons": 7, "hood": 8, "collar": 8, "hat": 9, "hat.tip": 9, "cuff": 10}
+SKIP = {("collar", "hood"), ("eye", "head"), ("hood", "collar"), ("collar", "hood"), ("boot", "sole"), ("sole", "boot"), ("jeans", "strings"), ("hood", "hat"), ("collar", "hat"), ("jacket", "hat"), ("hoodie", "hat")}
+def rays(X, T, N, nm, step=.004):
+    b = kit.BVH(X, T); lo, hi = X.min(0) - .01, X.max(0) + .01; c = (lo + hi) / 2; R = np.linalg.norm(hi - lo) / 2; g = np.arange(-R, R, step)
+    for e in (.05, -.35, .55):
+        for a in np.arange(12) * 2 * np.pi / 12 + (.13 if e > 0 else 0):
+            d = np.array([-np.sin(a) * np.cos(e), np.cos(a) * np.cos(e), -np.sin(e)]); r = np.array([np.cos(a), np.sin(a), 0]); u = np.cross(r, d); U, V = np.meshgrid(g, g); O = c + U.reshape(-1, 1) * r + V.reshape(-1, 1) * u - 3 * d; p = (X - c) @ np.stack([r, u], 1); keep = cKDTree(p).query(O @ np.stack([r, u], 1) - c @ np.stack([r, u], 1), distance_upper_bound=.02)[0] < .02; O = O[keep]
+            f, _, s = b.rays(O, np.repeat(d[None], len(O), 0), 0, 6.); h = f >= 0; O, f, s = O[h], f[h], s[h]; f2, _, s2 = b.rays(O + d * (s[:, None] + 2e-5), np.repeat(d[None], len(O), 0), 0, .012); m = (f2 >= 0) & ((N[f] @ d) < 0) & ((N[np.maximum(f2, 0)] @ d) < 0); yield f[m], f2[m], (O + d * s[:, None])[m]
+def pose(G, k, least=.3):
+    S = poses.skin(G, k); P = G["parts"]; X, T, nm, o = [], [], [], 0
+    for i, (p, (x, _)) in enumerate(zip(P, S)): X.append(x); T.append(p["t"] + o); o += len(x); nm += [i] * len(p["t"])
+    X = np.concatenate(X).astype(float); T = np.concatenate(T); nm = np.array(nm); N = np.cross(X[T[:, 1]] - X[T[:, 0]], X[T[:, 2]] - X[T[:, 0]]); N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12); name = [p["name"] for p in P]; Q = {}
+    for f, f2, x in rays(X, T, N, nm):
+        a, b = nm[f], nm[f2]
+        for i, j in set(zip(a.tolist(), b.tolist())):
+            na, nb = name[i], name[j]; ba, bb = na.split(".")[0], nb.split(".")[0]
+            if na.endswith(".rim") or nb.endswith(".rim"): continue
+            if ba == bb: bad = na.endswith(".in") and not nb.endswith(".in")
+            elif na.endswith(".in") or nb.endswith(".in"): bad = na.endswith(".in") and RANK.get(ba, 0) <= RANK.get(bb, 0) and (ba, bb) not in SKIP
+            elif "frays" in (ba, bb): bad = False          # loose threads hang where they like
+            else: bad = RANK[na if na in RANK else ba] < RANK[nb if nb in RANK else bb] and (ba, bb) not in SKIP
+            if bad: Q.setdefault((na, nb), []).append(x[(a == i) & (b == j)])
+    out = []
+    for q, v in Q.items():          # the same spot is seen from several sides: count what a 4 mm lattice in space says
+        v = np.concatenate(v); c = np.unique(np.round(v / .004).astype(int), axis=0) * .004; left = np.ones(len(c), bool)
+        while left.any():
+            i = np.nonzero(left)[0][0]; grp = np.zeros(len(c), bool); grp[i] = True
+            while True:
+                n = left & (cKDTree(c[grp]).query(c)[0] < .013)
+                if n.sum() == grp.sum(): break
+                grp = n
+            left &= ~grp; ar = grp.sum() * .16
+            if ar >= least: out.append((ar, q, c[grp].mean(0)))
+    return sorted(out, key=lambda r: -r[0])
+if __name__ == "__main__":
+    a = [q for q in sys.argv[1:] if q[:2] != "--"]; kw = dict(q[2:].split("=") for q in sys.argv[1:] if q[:2] == "--"); G = pickle.load(open(kw.get("pkl", HERE + "/cache/game.pkl"), "rb")); tot = 0; n = 0
+    for k in a or ALL:
+        r = pose(G, k, float(kw.get("least", .3))); tot += sum(q[0] for q in r); n += len(r); print("%-7s %5.1f cm2 " % (k, sum(q[0] for q in r)) + "  ".join("%s>%s %.1f (%.2f %.2f %.2f)" % (q[1][0], q[1][1], q[0], *q[2]) for q in r[:7]), flush=True)
+    print("ALL %.1f cm2 in %d places" % (tot, n))
