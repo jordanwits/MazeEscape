@@ -34,7 +34,7 @@ def wire(ob, K):
         for q in (k, r): d = q.driver_add("influence").driver; d.type = "AVERAGE"; v = d.variables.new(); v.targets[0].id = ob; v.targets[0].data_path = '["%s"]' % prop
     for s in ("Left", "Right"):
         def twist(bone, of, k): b = pb[bone]; b.rotation_mode = "XYZ"; d = b.driver_add("rotation_euler", 1).driver; d.type = "SCRIPTED"; d.expression = "%.2f*t" % k; v = d.variables.new(); v.name = "t"; v.type = "TRANSFORMS"; t = v.targets[0]; t.id = ob; t.bone_target = P_ + of; t.transform_type = "ROT_Y"; t.rotation_mode = "SWING_TWIST_Y"; t.transform_space = "LOCAL_SPACE"
-        twist(s + "ForeArmTwist", s + "Hand", .5); twist(s + "ArmTwist", s + "Arm", -.75); c = pb[s + "ArmTwist"].constraints.new("COPY_ROTATION"); c.target = ob; c.subtarget = P_ + s + "Arm"; c.owner_space = c.target_space = "LOCAL"; c.mix_mode = "BEFORE"
+        twist(s + "ForeArmTwist", s + "Hand", .65); twist(s + "ArmTwist", s + "Arm", -.75); c = pb[s + "ArmTwist"].constraints.new("COPY_ROTATION"); c.target = ob; c.subtarget = P_ + s + "Arm"; c.owner_space = c.target_space = "LOCAL"; c.mix_mode = "BEFORE"
     big = dict(Hips=.34, Spine=.30, Spine1=.32, Spine2=.36, Neck=.17, Head=.24)
     for b in pb:
         n = b.name.replace(P_, ""); L = b.bone.length; r = big.get(n)

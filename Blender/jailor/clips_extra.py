@@ -16,5 +16,6 @@ def carry_jump():
         q = m.copy(); q.D, q.hips = r.sample(at_ % r.F); m = M.blend(m, q, w)
     m.loop = False; m.speed = j.speed; m.name = "carry_jump"; m.notes = {k_: v for k_, v in j.notes.items() if "chase" not in k_}; m.notes.update(arm_short_mm=round(short * 1000, 1), start_carry_run_frame=a, end_carry_run_frame=b, start_chase_frame=a); return m
 if __name__ == "__main__":
+    M.RAW = True
     import strip
     m = carry_jump(); m.save(); print(json.dumps(m.notes), "grip z", M.grip(m)[:, 2].round(2)[::4]); e = M.prisoner(); print(strip.sheet(m, "s,f,q", 12, size=300, extra=e)[0], strip.video(m, extra=e))

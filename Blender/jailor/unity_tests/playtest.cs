@@ -1,0 +1,2 @@
+if (UnityEditor.EditorApplication.isCompiling || UnityEditor.EditorApplication.isUpdating) return "wait"; if (UnityEditor.EditorApplication.isPlaying) return "playing"; if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().isDirty) return "dirty scene";
+UnityEditor.SceneManagement.EditorSceneManager.playModeStartScene = UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEditor.SceneAsset>("Assets/Characters/Jailor/_JailorTest.unity"); UnityEditor.EditorApplication.isPlaying = true; return "asked";

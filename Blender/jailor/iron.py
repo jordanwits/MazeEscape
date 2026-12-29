@@ -249,8 +249,8 @@ def cage_parts():
     for sd, nm in ((1, "hinge"), (-1, "lock")):
         a = np.radians(sd * (152 if sd > 0 else 153)); (c0, n0), (c1, n1) = band_at("brow", a), band_at("nose", a); n = unit(n0 + n1); m = (c0 + c1) / 2; ax = unit(c0 - c1)
         if sd > 0:
-            for k in range(3): f0, f1 = (-.36, -.12) if k == 0 else (-.105, .115) if k == 1 else (.13, .37); s = np.linspace(f0, f1, 12)[:, None]; h = .062; bar("cage_hinge_%d" % k, m + n * 3.6 * mm + ax * s * h, n, 7.6 * mm + (k == 1) * .5 * mm, 7.6 * mm + (k == 1) * .5 * mm, 3.8 * mm, lo=1, rim="hex", bev=.0012)
-            s = np.linspace(-.46, .46, 20)[:, None]; bar("cage_hinge_pin", m + n * 3.6 * mm + ax * s * .062 + n * (.0016 * (np.abs(s) > .42)), n, 3.6 * mm, 3.6 * mm, 1.8 * mm, lo=1, rim="hex", bev=.0012)
+            for k in range(3): f0, f1 = (-.36, -.12) if k == 0 else (-.105, .115) if k == 1 else (.13, .37); s = np.linspace(f0, f1, 12)[:, None]; h = .062; bar("cage_hinge_%d" % k, m + n * 3.6 * mm + ax * s * h, n, 7.6 * mm + (k == 1) * .5 * mm, 7.6 * mm + (k == 1) * .5 * mm, 3.8 * mm, lo=1, rim="quad", bev=.0012)
+            s = np.linspace(-.46, .46, 20)[:, None]; bar("cage_hinge_pin", m + n * 3.6 * mm + ax * s * .062 + n * (.0016 * (np.abs(s) > .42)), n, 3.6 * mm, 3.6 * mm, 1.8 * mm, lo=1, rim="quad", bev=.0012)
         else:
             s = np.linspace(-.5, .5, 30)[:, None]; bar("cage_lock", m + n * 6.0 * mm + ax * s * .046, n, 30 * mm * (1 + .03 * np.sin(s[:, 0] * 9)), 11.5 * mm, 2.4 * mm, lo=2, rim="eight", bev=.0036, crown=.0008)
             B = np.cross(ax, n)
@@ -296,10 +296,14 @@ def chain(path, normals, name="chain", roll=45.0, seed=3, slack=.965, **kw):
     return _links(name, *r, roll, seed, kw.pop("W", None), **kw)
 
 # ------------------------------------------------------------------ shackles
-def limb(bone, f, half, bvh, n=96):
-    """section of a limb round its bone at share f: centre, axis, front and side directions, and its radius at nine places within +-half metres along it, per angle (0 = front, 90 = side)"""
-    P = body.bind(); a, b = P.heads["mixamorig:" + bone], P.tails["mixamorig:" + bone]; ax = unit(b - a); c = a + (b - a) * f; X = unit(np.array((0, -1., 0)) - ax * -ax[1]); Y = np.cross(ax, X); Y = Y * np.sign(Y[0] * (1 if c[0] > 0 else -1)); g = np.linspace(0, 2 * np.pi, n, endpoint=False); d = np.cos(g)[:, None] * X + np.sin(g)[:, None] * Y
-    for _ in range(3): _, _, r = bvh.rays(np.tile(c, (n, 1)), d, 0, .3); c = c + (d * np.minimum(r, .2)[:, None]).mean(0)
+def limb(bone, f, half, bvh, n=96, tilt=(0, 0), down=0.0):
+    """section of a limb round its bone at share f (+ down metres): centre, axis, front and side directions, and its radius at nine places within +-half metres along it, per angle (0 = front, 90 = side).
+    tilt = (degrees, angle round the limb): the section leans, that side of it is lowest"""
+    P = body.bind(); a, b = P.heads["mixamorig:" + bone], P.tails["mixamorig:" + bone]; ax = unit(b - a); c = a + (b - a) * f + ax * down; g = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    for th in (0, np.radians(tilt[0])):
+        if th: q = np.radians(tilt[1]); ax = unit(np.cos(th) * ax - np.sin(th) * (np.cos(q) * X + np.sin(q) * Y))
+        X = unit(np.array((0, -1., 0)) - ax * -ax[1]); Y = np.cross(ax, X); Y = Y * np.sign(Y[0] * (1 if c[0] > 0 else -1)); d = np.cos(g)[:, None] * X + np.sin(g)[:, None] * Y
+        for _ in range(3): _, _, r = bvh.rays(np.tile(c, (n, 1)), d, 0, .3); c = c + (d * np.minimum(r, .2)[:, None]).mean(0)
     R = []
     for h in np.linspace(-half, half, 9): _, _, r = bvh.rays(np.tile(c + ax * h, (n, 1)), d, 0, .3); R.append(np.where(r < .3, r, 0))
     return c, ax, X, Y, g, np.array(R)
@@ -308,17 +312,22 @@ def forged_ring(g, R, gap, order=2):
     """near-round ring outside a section: smooth radius that clears it by at least gap"""
     A = np.stack([np.ones_like(g)] + [f(k * g) for k in range(1, order + 1) for f in (np.cos, np.sin)], 1); q = A @ np.linalg.lstsq(A, R, rcond=None)[0]; return q + max((R + gap - q).max(), 0)
 
-def shackle(name, bone, sd, lock, eye, gap=.0045, stub=0, bvh=None, seed=1):
-    """two forged half rings, hinge at one side, flanges with a pin at the other. lock, eye = degrees round the limb (0 front, 90 outside)"""
-    kind = "wrist" if "Arm" in bone else "ankle"; f, H = design.SHACKLES[kind][1:]; T = .0092; od = 2 if kind == "wrist" else 4; rs = np.random.RandomState(seed); c, ax, X, Y, g, R = limb(bone, f, H / 2 + .002, bvh or flesh()[3]); u9 = np.linspace(-1, 1, 9); taper = .75 * (forged_ring(g, R[6:].max(0), gap, od) - forged_ring(g, R[:3].max(0), gap, od)); rad = forged_ring(g, (R - u9[:, None] * taper / 2).max(0), gap, od); out = []; gp = np.r_[g, g[0] + 2 * np.pi]; rp = np.r_[rad, rad[0]]; sl = np.r_[taper, taper[0]] / (H + .004)         # sl: how much it widens per metre towards the hand or foot
+def shackle(name, bone, sd, lock, eye, gap=.0045, stub=0, bvh=None, seed=1, tilt=(0, 0), down=0.0, rest=.0012, mended=False):
+    """two forged half rings, hinge at one side, flanges with a pin at the other. lock, eye = degrees round the limb (0 front, 90 outside)
+    tilt = (degrees, which side hangs lowest), down = metres further towards hand or foot, rest = how much nearer it lies to the limb on its low side.
+    mended: half b broke long ago; its stump still sits on the hinge and a plainer, thinner band from another smith is lapped over it with two rivets"""
+    kind = "wrist" if "Arm" in bone else "ankle"; f, H = design.SHACKLES[kind][1:]; T = .0092; od = 2 if kind == "wrist" else 4; rs = np.random.RandomState(seed); c, ax, X, Y, g, R = limb(bone, f, H / 2 + .002, bvh or flesh()[3], tilt=tilt, down=down); u9 = np.linspace(-1, 1, 9); taper = .75 * (forged_ring(g, R[6:].max(0), gap, od) - forged_ring(g, R[:3].max(0), gap, od)); rad = forged_ring(g, (R - u9[:, None] * taper / 2).max(0), gap, od); out = []; gp = np.r_[g, g[0] + 2 * np.pi]; rp = np.r_[rad, rad[0]]; sl = np.r_[taper, taper[0]] / (H + .004)         # sl: how much it widens per metre towards the hand or foot
     ring = lambda a, e: np.interp(a % (2 * np.pi), gp, rp) + e; pt = lambda a, e, h=0.0: c + (np.cos(a) * ring(a, e))[..., None] * X + (np.sin(a) * ring(a, e))[..., None] * Y + np.asarray(h)[..., None] * ax if np.ndim(a) else c + np.cos(a) * ring(a, e) * X + np.sin(a) * ring(a, e) * Y + h * ax
-    lock = np.radians(lock); hinge = lock + np.pi * 1.0; tilt = rs.uniform(-.035, .035, 2)
+    lock = np.radians(lock); hinge = lock + np.pi * 1.0; rs.uniform(-.035, .035, 2); q = np.radians(tilt[1]); c = c - (np.cos(q) * X + np.sin(q) * Y) * rest
     def lip(x, a, b): e = np.abs(a) / np.maximum(np.abs(a).max(1, keepdims=True), 1e-9); return a, b + np.where(b > 0, .0030 * np.exp(-((1 - e) / .13) ** 2), 0)          # thickened, rolled rims
     for side in (1, -1):
-        rb = .0088; a = lock + side * np.linspace((rb + T / 2 + .0016) / rad.mean(), np.pi - .115, 200); q = pt(a, T / 2); t0 = unit(q[0] - q[3]); u = unit((q[0] - c) - ((q[0] - c) @ ax) * ax); u = unit(u - (u @ t0) * t0); ph = np.linspace(np.pi / 2, 0, 10)[:-1, None]                      # flange: the end turns outward, away from the limb
+        new = mended and side < 0; T_b = T * (.78 if new else 1); far = np.pi - .115; rb = .0088; u_ = np.linspace((rb + T / 2 + .0016) / rad.mean(), far - .20 * new, 200); a = lock + side * u_; q = pt(a, T_b / 2 + (T + .0006) * ss((u_ - far + .66) / .14) * new); t0 = unit(q[0] - q[3]); u = unit((q[0] - c) - ((q[0] - c) @ ax) * ax); u = unit(u - (u @ t0) * t0); ph = np.linspace(np.pi / 2, 0, 10)[:-1, None]                      # flange: the end turns outward, away from the limb
         bend = q[0] + t0 * rb * np.sin(ph) + u * rb * (1 - np.cos(ph)); st = bend[0] + u * np.linspace(.020, .003, 7)[:, None]; L = curve(np.vstack([st, bend[::2], q[2::10], q[-1:]]), 460); s_ = np.linspace(0, 1, 460); dist = np.r_[0, np.cumsum(np.linalg.norm(np.diff(L, axis=0), axis=1))]; k = ss((dist - .032) / .018)
-        w = H * (.60 + .40 * k) * (1 + .012 * np.sin(s_ * 17 + seed)); N = L - c; N = N - (N @ ax)[:, None] * ax; T_ = np.gradient(L, axis=0); N = np.cross(T_, ax) * side; N = N * np.sign((N[-1] @ (L[-1] - c))); an = np.arctan2((L - c) @ Y, (L - c) @ X) % (2 * np.pi); N = unit(N) - (np.interp(an, gp, sl) * k)[:, None] * ax; L = L + ax * (rs.uniform(-.0015, .0015) + .0010 * np.sin(s_ * 6 + side))[:, None]
-        out.append(Bar("%s_half_%s" % (name, "a" if side > 0 else "b"), L, N, w, T, .0024, bone=bone, lo=8, rim="shackle", shape=lip, uneven=.0010, amp=1.0, cell=.020, plain=True, hit=None))
+        w = H * (.60 + .40 * k) * (1 + .012 * np.sin(s_ * 17 + seed)) * (1 if not new else .84 - .10 * ss((s_ - .93) / .07)); N = L - c; N = N - (N @ ax)[:, None] * ax; T_ = np.gradient(L, axis=0); N = np.cross(T_, ax) * side; N = N * np.sign((N[-1] @ (L[-1] - c))); an = np.arctan2((L - c) @ Y, (L - c) @ X) % (2 * np.pi); N = unit(N) - (np.interp(an, gp, sl) * k)[:, None] * ax; L = L + ax * (rs.uniform(-.0015, .0015) + .0010 * np.sin(s_ * 6 + side))[:, None]
+        out.append(Bar("%s_half_%s" % (name, "a" if side > 0 else "b"), L, N, w, T_b, .0024 if not new else .0016, bone=bone, lo=8 if not new else [0, .045, .10, .28, .46, .62, .72, .80, 1], rim="shackle" if not new else "six", shape=lip if not new else None, uneven=.0010, amp=1.0, cell=.020, plain=True, hit=None if not new else .0011))
+        if new:
+            u_ = np.linspace(far - .52, far, 80); a = lock - u_; L = pt(a, T / 2); N = np.gradient(L, axis=0); N = np.cross(N, ax); N = N * np.sign((N * (L - c)).sum(1, keepdims=True)); an = a % (2 * np.pi); N = unit(N) - np.interp(an, gp, sl)[:, None] * ax; jag = .0040 * np.sin(np.linspace(0, 1, 80) * 60) * (np.arange(80) < 6); out.append(Bar(name + "_half_c", L, N, H * (1 - .10 * (np.arange(80) < 10)) + jag, T, .0024, bone=bone, lo=2, rim="shackle", shape=lip, uneven=.0014, amp=1.0, cell=.020, plain=True, hit=None))
+            for j, h_ in enumerate((-.0165, .0150)): a_ = lock - (far - .34 - .035 * j); o = pt(a_, T + T_b + .0002, h_); n_ = unit(unit(pt(a_, 0) - c) - np.interp(a_ % (2 * np.pi), gp, sl) * ax); out.append(Dome("%s_mend_%d" % (name, j), o, n_, RIVET(.0098, .0058), bone=bone, lo=6, lo_rows=[1, 3, 5], isl="mend_%d" % j))
     # hinge: three knuckles and the pin that sticks out of them
     h = pt(hinge, .0098); u = unit(h - c); ax_ = ax; ax = unit(ax + u * np.interp(hinge % (2 * np.pi), gp, sl)); s_ = np.linspace(-.5, .5, 160); kn = 1 - .16 * np.exp(-((np.abs(s_) - .17) / .012) ** 2); out.append(Bar(name + "_hinge", h + ax * (s_ * (H + .003))[:, None], u, .0215 * kn, .0205 * kn, None, bone=bone, lo=1, rim="hex", bev=.003, uneven=.0004, plain=True)); out.append(Bar(name + "_hinge_pin", h + ax * (s_ * (H + .019))[:, None], u, .0088, .0088, None, bone=bone, lo=1, rim="four", bev=.003, uneven=.0004, plain=True)); ax = ax_
     # lock pin through both flanges, hammered over at one end, a bent tail at the other
@@ -332,10 +341,11 @@ def shackle(name, bone, sd, lock, eye, gap=.0045, stub=0, bvh=None, seed=1):
             for j in range(stub): out.append(link_at("%s_stub_%d" % (name, j), J[j], J[j + 1], tn if j % 2 == 0 else ax * .0 + np.cross(tn, dn), 90 + rs2.uniform(-14, 14) if j == 0 else 90 + rs2.uniform(-14, 14), 4 if j == stub - 1 else j % 4, k, bone=bone))
     return out
 
+WRIST_R = ("RightForeArm", -1, 200, 70); LEAN_R = (6.0, 80)
 def shackle_parts():
     import wraps; leg = {s: wraps.leg_support(s) for s in ("Left", "Right")}
-    return (shackle("shackle_wrist_L", "LeftForeArm", 1, 205, 62, seed=11) + shackle("shackle_wrist_R", "RightForeArm", -1, 200, 70, stub=3, seed=12)
-          + shackle("shackle_ankle_L", "LeftLeg", 1, 190, 78, stub=3, bvh=leg["Left"], seed=13) + shackle("shackle_ankle_R", "RightLeg", -1, 160, 40, bvh=leg["Right"], seed=14))
+    return (shackle("shackle_wrist_L", "LeftForeArm", 1, 205, 108, seed=11, tilt=(6.5, 300), mended=True) + shackle("shackle_wrist_R", *WRIST_R, stub=3, seed=12, tilt=LEAN_R)
+          + shackle("shackle_ankle_L", "LeftLeg", 1, 190, 78, stub=3, bvh=leg["Left"], seed=13, tilt=(7.5, 94), down=-.007, gap=.0075) + shackle("shackle_ankle_R", "RightLeg", -1, 160, 40, bvh=leg["Right"], seed=14, tilt=(9.0, 100), down=.010, gap=.0075, rest=.0062))
 
 # ------------------------------------------------------------------ the chain across his chest
 ROBE = .035                                                                            # room for cloth while there is no robe yet
@@ -344,7 +354,8 @@ def torso():
     """what the chain lies on, in the STAND pose (that is how he is seen; the cloth and the arms are elsewhere in the bind pose): trunk without
     arms, legs and head, and all cloth that does not hang on the arms. -> ray caster, spare distance; its _W = weights for whatever lies there"""
     if "t" not in _c:
-        import assemble; B0, S = body.bind(), body.stand(); x, t, W, _ = flesh(); x = assemble.repose(x, W, B0, S); no = [i for i, n in enumerate(body.NAMES) if n in ("Head",) or "Arm" in n or "Hand" in n or "Leg" in n or "Foot" in n or "Toe" in n]; X, T, off = [x], [t[~(W[:, no].sum(1) > .55)[t].any(1)]], ROBE; arm = kit.BVH(x, t[(W[:, [i for i in ARMS if body.NAMES[i].startswith("Right")]].sum(1) > .5)[t].all(1)]); ww = (x, t, W)
+        import assemble; B0, S = body.bind(), body.stand(); x, t, W, _ = flesh(); x = assemble.repose(x, W, B0, S); no = [i for i, n in enumerate(body.NAMES) if n in ("Head",) or "Arm" in n or "Hand" in n or "Leg" in n or "Foot" in n or "Toe" in n]; X, T, off = [x], [t[~(W[:, no].sum(1) > .55)[t].any(1)]], ROBE; ww = (x, t, W); import wraps
+        G = join([s.mesh("lo") for s in shackle("shackle_wrist_R", *WRIST_R, seed=12, tilt=LEAN_R)] + [p for p in wraps.arm_parts("lo", None) if p["name"].startswith(("strap_R", "buckle_R"))]); arm = kit.BVH(np.vstack([x, assemble.repose(G["co"].astype(float), G["W"].astype(float), B0, S)]), np.vstack([t[(W[:, [i for i in ARMS if body.NAMES[i].startswith("Right")]].sum(1) > .5)[t].all(1)], G["tris"] + len(x)]).astype(np.int32))      # the arm with everything on it
         for n in ("cloth_robe", "cloth_shred", "cloth_hood", "cloth_belt"):
             if os.path.exists(C + n + ".npz"):
                 d = np.load(C + n + ".npz"); dw = d["W"].astype(float); dx = assemble.repose(d["co"].astype(float), dw, B0, S); T.append(d["tris"][~(dw[:, ARMS].sum(1) > .5)[d["tris"]].any(1)] + sum(len(a) for a in X)); X.append(dx)
@@ -405,10 +416,10 @@ def chest_parts():
     from scipy.optimize import linprog
     k = linprog(wt @ A, A_ub=-A, b_ub=-(h - .004), bounds=[(-.55, .55), (-.55, .55), (-1, 1)]).x; lift = k[2] + off + RING_W / 2 - .001; C0 = q0 + o0 * lift; cn = unit(o0 - X * k[0] - Y * k[1])                                   # the lowest plane that keeps clear of the cloth
     dip = np.array([0] * 5 + [.25, .7, 1, 1, .8, .35] + [0] * (len(way) - 11)); best = None
-    for z in np.arange(0, -.125, -.02):                                             # beside the right arm it hangs as low as it must to find room between arm and robe
+    for z in np.arange(0, -.235, -.02):                                             # beside the right arm it hangs as low as it must to find room between arm and robe
         w_ = [(p + (0, 0, z * d), q + (0, 0, z * d)) for (p, q), d in zip(way, dip)]; L_ = lie([w[0] for w in w_], [w[1] for w in w_], .0170); m = L_[3] < 8.; room = (L_[3] - L_[2])[m].min() if m.any() else 1.
         if best is None or room > best[0] + .002: best = (room, z, L_)
-        if room > .012: break
+        if room > .010: break
     IN, N, h, cap = best[2]; n_ = len(h); at = lambda r: IN + N * r[:, None]; u = np.linspace(0, 1, n_); uu = np.linspace(0, 1, 2400); fine = lambda A: np.stack([np.interp(uu, u, A[:, i]) for i in range(A.shape[1])], 1)
     ri = RING_R - RING_W / 2; big = .100 - 2 * .0185 - .002; r_end = ri + big; pitch = LINK_L - 2 * WIRE; NN = unit(fine(N)); n = 0
     def toward(q): d = q - C0; return unit(d - (d @ cn) * cn)
@@ -429,7 +440,7 @@ def chest_parts():
     for it in range(30):
         top = gaussian_filter1d(maximum_filter1d(h, 5, mode="nearest"), 1.6, mode="nearest"); r = taut(IN, N, np.minimum(h, cap), np.minimum(np.maximum(h, top) + free, cap))
         p, i0, i1, n, J, NJ = cut(r, n); o_ = unit(NJ[1:] + NJ[:-1]); c = (J[1:] + J[:-1]) / 2; press = bite(c[:, 2]); ki = np.array([np.argmin(((at(r) - x) ** 2).sum(1)) for x in c])
-        if it in (8, 15, 22): tr_ = np.arange(-24, 25, 6.); D_ = np.stack([np.sort(under(_links("x", J, NJ, 45.0, 3, turn=np.full(n, x)), o_), 1)[:, -4:].mean(1) + .00012 * abs(x) for x in tr_]); turn = tr_[D_.argmin(0)]
+        if it in (8, 15, 22): turn = rolls(np.stack([np.sort(under(_links("x", J, NJ, 45.0, 3, turn=np.full(n, x)), o_), 1)[:, -4:].mean(1) + .00012 * abs(x) for x in ROLLS]))
         u_ = np.sort(under(_links("x", J, NJ, 45.0, 3, turn=turn), o_), 1); e = .5 * (u_[:, -1] + u_[:, -4]) - press; up = np.zeros(n_); dn = np.full(n_, -.02)
         for i in range(n):                                                         # contact lifts the whole stretch under a link; a stretch sinks only as far as every link on it allows
             m = np.abs(st - ki[i]) <= 3; wedged = own[m].min() < .6 or (h[m] > cap[m] - .001).any(); dn[m] = np.maximum(dn[m], 0 if wedged else e[i])
@@ -444,15 +455,24 @@ def chest_parts():
     for e in (t1, toward(J[0])): a = np.arccos(np.clip(d @ e, -1, 1)); w_ = w_ - .0028 * np.exp(-(a / .16) ** 2)                                                                         # worn where the links ride
     out.append(Bar("ring", P, cn, w_, w_, None, closed=True, bone="Spine2", W=w(C0), lo=15, rim="oct", hit=.0007)); return [Carried(p) for p in out]
 
+ROLLS = np.arange(-36, 37, 6.)
+def rolls(D):
+    """best roll of every link out of ROLLS, D (roll, link) = what each costs (m); neighbours have to stay near a right angle to each other or their wires would run through one another"""
+    P = .000016 * (ROLLS[:, None] - ROLLS[None]) ** 2; c = D[:, 0]; back = []
+    for j in range(1, D.shape[1]): q = c[:, None] + P; k = q.argmin(0); back.append(k); c = q[k, np.arange(len(ROLLS))] + D[:, j]
+    i = [int(c.argmin())]
+    for k in back[::-1]: i.append(int(k[i[-1]]))
+    return ROLLS[i[::-1]]
+
 def settle(J, NJ, turn, under, bite, tube, pitch, steps=90):
     """the last centimetre, joint by joint: every joint sinks along its normal until one of the two links it holds bites into the cloth as deep as it should, and is
     lifted where one lies too deep; the links keep their length (they may close up by 8 per cent), both ends stay. Over the open belly it stays taut, 14 mm or more off the skin,
     which moves under it when he breathes and bends.
     -> joints, roll of every link in degrees"""
-    n = len(J) - 1; J = J.copy(); o = unit(NJ); fro, bac = tube[:, 0] < .006, tube[:, 0] > -.006; base = np.arange(-30, 31, 6.); top = lambda u: np.sort(u, 1)[:, -3:].mean(1)
+    n = len(J) - 1; J = J.copy(); o = unit(NJ); fro, bac = tube[:, 0] < .006, tube[:, 0] > -.006; top = lambda u: np.sort(u, 1)[:, -3:].mean(1)
     for it in range(steps):
         oL = unit(o[1:] + o[:-1])
-        if it % 15 == 5: D_ = np.stack([top(under(_links("x", J, NJ, 45.0, 3, turn=turn + x), oL)) + .00010 * np.abs(turn + x) + .0004 * (x != 0) + 9. * (np.abs(turn + x) > 34) for x in base]); turn = turn + base[D_.argmin(0)]
+        if it % 15 == 5 and it < steps - 12: turn = rolls(np.stack([top(under(_links("x", J, NJ, 45.0, 3, turn=np.full(n, x)), oL)) + .00010 * abs(x) + .0004 * (x != turn) for x in ROLLS]))
         u = under(_links("x", J, NJ, 45.0, 3, turn=turn), oL); u = u + .014 * under.bare; a, b = top(u[:, fro]), top(u[:, bac]); e = np.maximum(np.r_[a, -.25], np.r_[-.25, b]) - bite(J[:, 2]); q = under.bare.mean(1) > .5; air = (e < 0) & np.r_[q, False] & np.r_[False, q] | (e < -.055); mv = np.where(air, 0, np.clip(e * .5, -.004, .008)) * (1 - .5 * it / steps); mv[[0, -1]] = 0; J = J + o * mv[:, None]
         g = .5 * (J[2:] + J[:-2]) - J[1:-1]; J[1:-1] += np.where(air[1:-1, None], .5, .06) * g
         for _ in range(30):
@@ -474,7 +494,7 @@ def _links(name, J, N, roll, seed, W=None, turn=None, **kw):
     for i in range(len(J) - 1):
         sway = .75 * sway + rs.uniform(-8, 8); m = dict(kw)
         if W: m["W"] = wa[i]; m["bone"] = body.NAMES[int(np.argmax(wa[i]))]
-        c_ = (J[i] + J[i + 1]) / 2; m["near"] = 0 if not W else 1 if min(i, len(J) - 2 - i) < 3 else 2 if c_[2] > 2.28 or c_[0] < -.30 or (c_[1] > -.1 and i % 2) else 0; out.append(link_at("%s_%02d" % (name, i), J[i], J[i + 1], N[i] + N[i + 1], (roll if i % 2 == 0 else roll - 90) + sway + rs.uniform(-6, 6) + (0 if turn is None else turn[i]), rs.randint(4), **m))
+        c_ = (J[i] + J[i + 1]) / 2; m["near"] = 0 if not W else 1 if min(i, len(J) - 2 - i) < 1 else 2 if c_[2] > 2.28 or c_[0] < -.30 or c_[1] > -.1 else 0; out.append(link_at("%s_%02d" % (name, i), J[i], J[i + 1], N[i] + N[i + 1], (roll if i % 2 == 0 else roll - 90) + (sway + rs.uniform(-6, 6)) * (1 if turn is None else .4) + (0 if turn is None else turn[i]), rs.randint(4), **m))
     return out
 
 # ------------------------------------------------------------------ everything

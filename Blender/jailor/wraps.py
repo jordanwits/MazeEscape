@@ -76,14 +76,14 @@ def skin_weights(x):
 
 # ------------------------------------------------------------------ calves
 def leg_shapes(side):
-    """[strip, strip, ...] wound round one calf and the limb grid after winding"""
+    """[strip, strip, ...] wound round one calf and the limb grid after winding. The right shackle has slid down onto the ankle bone, so the winding goes on 26 mm further there"""
     if side in _c: return _c[side]
-    sg = 1 if side == "Left" else 0; rs = np.random.RandomState(70 + sg); f0, f1 = design.WRAPS[1:]; b = side + "Leg"; L = Limb(b, f0 - .10, min(f1 + .06, .99)); T0, T1 = f0 * L.L, f1 * L.L; L.top = T0; L.slack = (np.radians((52, 38)[sg]), np.radians((34, 40)[sg])); S = "L" if sg else "R"; out = []; d = 2 * np.pi / L.nt
+    sg = 1 if side == "Left" else 0; rs = np.random.RandomState(70 + sg); f0, f1 = design.WRAPS[1:]; b = side + "Leg"; L = Limb(b, f0 - .10, min(f1 + .06, .99)); T0, T1 = f0 * L.L, f1 * L.L + (.026, 0)[sg]; L.top = T0; L.slack = (np.radians((52, 38)[sg]), np.radians((34, 40)[sg])); S = "L" if sg else "R"; out = []; d = 2 * np.pi / L.nt
     def wind(nm, turns, start, h0, h1, w, t, tilt, seed, wr=.0016, torn=(.05, .10), slant=1):
         n = int(turns * L.nt); g = start + np.arange(n) * d; k = np.linspace(0, 1, n); ph = np.interp(k * turns, np.arange(int(turns) + 3), rs.uniform(0, 6.28, int(turns) + 3)); am = np.interp(k * turns, np.arange(int(turns) + 3), rs.uniform(.5, 1.3, int(turns) + 3))
         hc = h0 + (h1 - h0) * (k + .012 * np.sin(k * turns * 2.1)) + tilt * am * np.sin(g + ph * .35) + .0025 * gaussian_filter1d(rs.randn(n), 25) * 5; ww = w * (1 + .14 * gaussian_filter1d(rs.randn(n), 45) * 9); ww = np.clip(ww, w * .72, w * 1.2)
         hc = np.minimum(np.maximum(hc + .012 * ss((k - .80) / .15) * np.sin(g + 1 + sg), T0 + ww / 2 - .020), T1 - ww / 2 + .004)
-        m = np.arange(n) * d * .10; e0, e1 = ss(m / torn[0]), ss((m[-1] - m) / torn[1]); jag = 1 + .10 * np.sign(np.sin(m * 330)) * (e1 < .98); q = (.35 + .65 * e0) * (.22 + .78 * e1) * jag; hc = hc + slant * ww * (1 - q) * .42; ww = ww * q                       # torn off at a slant, not cut
+        m = np.arange(n) * d * .10; e0, e1 = ss(m / torn[0]), ss((m[-1] - m) / torn[1]); jr = np.random.RandomState(seed + 500); jag = 1 + .15 * np.interp(m, np.cumsum(jr.uniform(.0022, .0090, n)), jr.uniform(-1, 1, n)) * (1 - ss((e1 - .85) / .14)); q = (.35 + .65 * e0) * (.22 + .78 * e1) * jag; hc = hc + slant * ww * (1 - q) * .42; ww = ww * q                       # torn off at a slant, not cut
         r = L.lay(g, hc, ww, t); out.append(Strip("wrap_%s_%s" % (S, nm), L, g, hc, ww, t, r, "rag", b, wr=wr, seed=seed, edge=.0030)); L.__dict__.setdefault("tip", {})[nm] = (g[-1], hc[-1], g[0], hc[0])
     wind("a", 9.6 + .5 * sg, 2.1 + sg, T1 - .030, T0 + .036, .072, .0032, .0085, 81 + sg)                       # from the ankle up, each turn over the one below
     wind("b", 2.6, .6 + 2.2 * sg, T0 + .075, T1 - .095, .050, .0030, .030, 91 + sg)                               # a second rag tied across it, steeper
@@ -126,7 +126,10 @@ class Sleeve:
     def __init__(s, name, L, bone, na=20, nh=17): s.name, s.L, s.bone, s.na, s.nh = name, L, bone, na, nh
     def mesh(s, level, res=HI):
         L = s.L; R = np.where(L.cover, L.R, np.nan); top = np.array([L.h[np.argmax(c)] for c in L.cover]); bot = np.array([L.h[len(L.h) - 1 - np.argmax(c[::-1])] for c in L.cover]); Z = slipped(s.bone[:-3]); zt = np.array([L.h[np.argmax(c)] if c.any() else 9. for c in ~np.isnan(Z)]); top = np.minimum(gaussian_filter1d(top, 5, mode="wrap") + .001, gaussian_filter1d(np.minimum(zt, top), 3, mode="wrap") + .001); Zf = np.where(np.isnan(Z), 0, Z); bot = gaussian_filter1d(bot, 5, mode="wrap") - .001
-        F = np.where(L.cover, L.R, L.skin); F = gaussian_filter(F, (4, 2.5), mode=("wrap", "nearest")); g = np.arange(s.na) / s.na * 2 * np.pi; j = np.round(g / (2 * np.pi) * L.nt).astype(int) % L.nt; k = np.linspace(0, 1, s.nh + 1); k = .75 * k + .25 * k ** 2; H = top[j][:, None] + (bot - top)[j][:, None] * k; G = np.repeat(g[:, None], s.nh + 1, 1); r = np.maximum(L.pinch(G, H, L.look(F, G, H)) + .0008, L.look(gaussian_filter(np.where(Zf > 0, Zf, np.where(L.cover, 0, 0)), 0), G, H)); r = np.hstack([L.look(L.skin, G[:, :1], H[:, :1]) + .0005, r]); H = np.hstack([H[:, :1] + .0005, H]); G = np.hstack([G[:, :1], G])
+        F = np.where(L.cover, L.R, L.skin); F = gaussian_filter(F, (4, 2.5), mode=("wrap", "nearest")); g = np.arange(s.na) / s.na * 2 * np.pi; j = np.round(g / (2 * np.pi) * L.nt).astype(int) % L.nt; k = np.linspace(0, 1, s.nh + 1); k = .75 * k + .25 * k ** 2; H = top[j][:, None] + (bot - top)[j][:, None] * k; G = np.repeat(g[:, None], s.nh + 1, 1); r = np.maximum(L.pinch(G, H, L.look(F, G, H)) + .0008, L.look(gaussian_filter(np.where(Zf > 0, Zf, np.where(L.cover, 0, 0)), 0), G, H))
+        for _ in range(3):                                                          # the flat faces between the points must not dip under the skin
+            for f in (.25, .5, .75): r1, H1 = np.roll(r, -1, 0), np.roll(H, -1, 0); d = 2 * np.pi / s.na; g_ = f * d; m_ = r * r1 * np.sin(d) / (r * np.sin(g_) + r1 * np.sin(d - g_)); lack = np.maximum(L.look(L.skin, (G + g_) % (2 * np.pi), H * (1 - f) + H1 * f) + .0008 - m_, 0); r = r + np.maximum(lack, np.roll(lack, 1, 0))
+        r = np.hstack([L.look(L.skin, G[:, :1], H[:, :1]) + .0005, r]); H = np.hstack([H[:, :1] + .0005, H]); G = np.hstack([G[:, :1], G])
         co = L.point(G, H, r).reshape(-1, 3); n, m = G.shape; a = np.arange(n)[:, None]; b = np.arange(m - 1)[None]; a1 = (a + 1) % n; v = lambda a, b: (a * m + b).ravel(); t = np.concatenate([np.stack([v(a, b), v(a, b + 1), v(a1, b + 1)], 1), np.stack([v(a, b), v(a1, b + 1), v(a1, b)], 1)]); rm = L.R[L.cover].mean(); A = np.broadcast_to(a, (n, m - 1)).ravel(); B = np.broadcast_to(b, (n, m - 1)).ravel(); y = np.hstack([H[:, :1] - .006, H[:, 1:]])
         p = lambda i, j: np.stack([(A + i) / n * 2 * np.pi * rm, y[(A + i) % n, B + j]], 1); uv = np.concatenate([np.stack([p(0, 0), p(0, 1), p(1, 1)], 1), np.stack([p(0, 0), p(1, 1), p(1, 0)], 1)]); nn = kit.vertex_normals(co, t); out = co - (L.o + ((co - L.o) @ L.ax)[:, None] * L.ax)
         if (nn * out).sum() < 0: t = t[:, ::-1].copy(); uv = uv[:, ::-1].copy()
@@ -224,7 +227,7 @@ def strand_shapes():
         if torn:                                                                   # the end has come apart into threads
             e = R[-1]; d0 = unit(R[-1] - R[-25]); fn = []
             for m_ in range(9): az = m_ * 2.4 + rs.uniform(-.3, .3); s_ = unit(np.cross(d0, F[-1]) * np.cos(az) + F[-1] * np.sin(az)); x = np.linspace(0, 1, 7)[:, None]; l9 = rs.uniform(.022, .056); fn.append(Bar("t", curve(e - d0 * .006 + s_ * wf[-1] * .22 + (d0 * (1 - x * .25) + dn * x * .3 + s_ * (rs.uniform(.10, .42) * x)) * x * l9 + np.cumsum(rs.uniform(-.0009, .0009, (7, 3)), 0), 40), F[-1], .0030 * np.linspace(1, .5, 40), .0026 * np.linspace(1, .5, 40), None, bone="Head", mat=mat, uneven=0, bev=.0006, amp=.15))
-            x = np.linspace(0, 1, 20); lq = e - d0 * .004 + (d0 * .55 + dn * .45) * (x * .044)[:, None]; out.append((k, Pair(fn, Bar(nm + "_fray", lq, F[-1], wf[-1] * .85 * (1 + .9 * np.sin(np.pi * np.clip(x * 1.1, 0, 1))) * (1 - .55 * x), .0050 * (1 - .3 * x), .0012, bone="Head", mat=mat, lo=[0, .5, 1], rim="four", uneven=0, plain=True))))
+            x = np.linspace(0, 1, 20); lq = e - d0 * .006 + (d0 * .55 + dn * .45) * (x * .046)[:, None]; tuft = wf[-1] * np.interp(x, [0, .13, .5, 1], [.92, .98, 1.12, .42]); out.append((k, Pair(fn, Bar(nm + "_fray", lq, F[-1], tuft, tuft * .85, None, bone="Head", mat=mat, lo=[0, .5, 1], rim="pent", uneven=0, plain=True))))
     _c["str"] = out; return out
 
 def strand_parts(level, res):

@@ -126,6 +126,29 @@ def field(lay=(), head=False, **kw):
     X = np.concatenate(X); s = kit.SDF(X, solid(X, np.concatenate(T)), **kw); assert np.isfinite(s.d).all(), "holes in the distance field"; return s
 
 # ------------------------------------------------------------------------------------------------ helpers
+PIT = np.array([.39, .10, 2.22])          # behind the arm pit, over the edge of the shoulder blade (bind pose, his left; mirrored on the right)
+def pit(x, full=.15, fade=.09):
+    """0..1: how much a spot (bind pose) lies on the back edge of the arm pits, where skin and cloth fold most"""
+    return 1 - ss((np.linalg.norm(np.c_[np.abs(x[:, 0]), x[:, 1:]] - PIT, axis=1) - full) / fade)
+
+def with_skin(x, tri, W, h, under=None, reach=.030):
+    """behind the arm pits the cloth takes the weights of the skin right under it (or of the garment `under` it: co, tris, W in the bind pose) instead of an average, so that no skin comes through when the arm swings. x stands like bod()"""
+    b = bod(); y = repose(x, W, b.P, B); k = pit(y)[:, None]
+    if under is None: f, w, _ = b.bn.closest(x); V = np.einsum("nk,nkb->nb", w, b.W[b.nohead[f]])
+    else: f, w, _ = kit.BVH(np.asarray(under[0], float), under[1]).closest(y); V = np.einsum("nk,nkb->nb", w, np.asarray(under[2], float)[under[1][f]])
+    W = W * (1 - k) + V * k; L = smoother(tri, len(x)); m = pit(y, .20, .10)[:, None]
+    for _ in range(int((reach / h) ** 2)): W = W + .6 * m * (L @ W - W)
+    W[W < 1e-3] = 0; return W / W.sum(1, keepdims=True)
+
+def to_hip(d, W, lay, h, most=.110, mean=.026):
+    """his right arm hangs straight down here: the robe's flank, held out by the wide chest, comes in to the hip beside it (bind z 1.35 to 1.85) and keeps its folds"""
+    b = bod(); x = d.x; y = repose(x, W, b.P, B); M = ss((y[:, 2] - 1.20) / .15) * ss((2.09 - y[:, 2]) / .22) * ss((-.22 - y[:, 0]) / .10) * ss((y[:, 1] + .46) / .12) * ss((.30 - y[:, 1]) / .15)
+    room = np.minimum(b.bt.closest(x)[2] - .017, np.min([kit.BVH(a, t).closest(x)[2] for a, t in lay], 0) - .010); L = smoother(d.T, len(x)); s = room.copy()
+    for _ in range(int((.05 / h) ** 2)): s = .4 * s + .6 * (L @ s)
+    go = M * np.clip(s - mean, 0, most); k = .012; a = room - k * np.logaddexp(0, (room - go) / k); a = np.clip(np.where(M > 0, a, 0), 0, go)          # where the hip or the belt is in the way it comes to rest on them, softly
+    for _ in range(int((.014 / h) ** 2)): a = np.minimum(.4 * a + .6 * (L @ a), np.maximum(room, 0))
+    n = np.c_[-.10 - x[:, 0], -.03 - x[:, 1], 0 * a]; n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9); x += n * a[:, None]; k = M > .95; print("  flank: %d points moved in, on average %.0f mm where it counts, at most %.0f mm" % ((a > .003).sum(), a[k].mean() * 1e3, a.max() * 1e3))
+
 def put(f, write):
     """write next to the target, then swap: other builders read these files at any moment"""
     t = f[:-4] + ".tmp.npz"; write(t)
@@ -227,8 +250,8 @@ def skin_weights(x, tri, h, reach=.06, legs=None, head=None):
 
 def lift(x, tri, lay, gap, it=60, most=.030):
     """last word on clearance, measured on the real surfaces: every point at least `gap` from the body and the layers below, no edge through them.
-    An open sheet has no inside, so only real crossings count as 'gone through'; those come back along the way out of the body. No point moves more than `most`, and the best state seen is what is returned"""
-    b = bod(); S = [(b.x, b.nohead if len(lay) and lay[-1][0].shape == head_form()[0].shape else b.t)] + list(lay); E_ = np.unique(np.sort(np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), 1), axis=0); L = smoother(tri, len(x)); BV = [(kit.BVH(a, t), a, t, kit.vertex_normals(a, t)) for a, t in S]
+    An open sheet has no inside, so only real crossings count as 'gone through'; those come back along the way out of the body. No point moves more than `most`, and the best state seen is what is returned. gap: one number or one for every point"""
+    b = bod(); gap = np.broadcast_to(np.asarray(gap, float), len(x)); S = [(b.x, b.nohead if len(lay) and lay[-1][0].shape == head_form()[0].shape else b.t)] + list(lay); E_ = np.unique(np.sort(np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), 1), axis=0); L = smoother(tri, len(x)); BV = [(kit.BVH(a, t), a, t, kit.vertex_normals(a, t)) for a, t in S]
     shut = [BV[0]] + ([BV[-1]] if S[0][1] is b.nohead else []); x0 = x.copy(); x = x.copy(); best = None
     def away(x):
         D = np.full(len(x), 9.); W = np.zeros((len(x), 3)); IN = np.zeros(len(x))
@@ -238,13 +261,13 @@ def lift(x, tri, lay, gap, it=60, most=.030):
     v0 = None
     for k in range(it):
         if k % 5 == 0: out, deep = away(x)
-        m = np.zeros((len(x), 3)); w_ = np.minimum(np.where(deep > 0, gap + deep, 0), .006) if k % 5 == 0 else np.zeros(len(x)); lo = 9; v = x[E_[:, 1]] - x[E_[:, 0]]; ln = np.linalg.norm(v, axis=1); cut = 0
+        m = np.zeros((len(x), 3)); w_ = np.minimum(np.where(deep > 0, gap + deep, 0), .006) if k % 5 == 0 else np.zeros(len(x)); lo = 0; v = x[E_[:, 1]] - x[E_[:, 0]]; ln = np.linalg.norm(v, axis=1); cut = 0
         for bv, a, t, n in BV:
-            f, w, d = bv.closest(x); p = np.einsum("nk,nkj->nj", w, a[t[f]]); lo = min(lo, d.min()); q = d < gap; m[q] += ((x - p) / np.maximum(d, 1e-9)[:, None] * (gap * 1.02 - d)[:, None])[q]
+            f, w, d = bv.closest(x); p = np.einsum("nk,nkj->nj", w, a[t[f]]); lo = min(lo, (d - gap).min()); q = d < gap; m[q] += ((x - p) / np.maximum(d, 1e-9)[:, None] * (gap * 1.02 - d)[:, None])[q]
             f, _, hit = bv.rays(x[E_[:, 0]], v / ln[:, None], 0, ln.max()); c = np.nonzero((f >= 0) & (hit <= ln))[0]; cut += len(c); w_[E_[c].ravel()] = np.maximum(w_[E_[c].ravel()], .003)
-        sc = (cut, -min(lo, gap - 3e-4)); v0 = v0 or sc
+        sc = (cut, -min(lo, -3e-4)); v0 = v0 or sc          # lo = by how much the closest point misses its gap
         if best is None or sc < best[0]: best = (sc, x.copy())
-        if cut == 0 and lo > gap - 3e-4: break
+        if cut == 0 and lo > -3e-4: break
         hot = w_ > 0; w_ = np.maximum(w_, .8 * (L @ w_)); m[hot] = 0; x = x + m + out * w_[:, None]; dx = x - x0; n_ = np.linalg.norm(dx, axis=1); x = x0 + dx * np.minimum(1, most / np.maximum(n_, 1e-9))[:, None]
     return best[1], v0, best[0]
 
@@ -284,8 +307,8 @@ def blunt(d, reach=.045, keep=.014, h=.007, where=None):
     v = y - d.x; l = np.linalg.norm(v, axis=1); m = np.clip((l - keep) / np.maximum(l, 1e-9), 0, 1) * (1 - np.clip(k * 1.5, 0, 1)) * (1 if where is None else where(d.x)); print("  blunted: %d points, at most %.0f mm" % ((l * m > .003).sum(), (l * m).max() * 1e3)); d.x[:] = d.x + v * m[:, None]
 
 def finish(d, W, name, names, gap=.0045, extra=None, most=.030, heads=()):
-    """clearance in the stand pose, then the way back to the bind pose, clearance there, and the file. `heads`: closed forms that count as a layer (the skull with its cage)"""
-    W = np.where(W < 1e-3, 0, W); W = W / W.sum(1, keepdims=True); W = W.astype(np.float32).astype(float); T = d.T; tag = lambda p: "%s %s" % (name, p); x = soften_edges(d.x, T); best = None
+    """clearance in the stand pose, then the way back to the bind pose, clearance there, and the file. `heads`: closed forms that count as a layer (the skull with its cage); gap may be a function of the place in the bind pose"""
+    W = np.where(W < 1e-3, 0, W); W = W / W.sum(1, keepdims=True); W = W.astype(np.float32).astype(float); T = d.T; gap = gap(repose(d.x, W, ST, B)) if callable(gap) else gap; tag = lambda p: "%s %s" % (name, p); x = soften_edges(d.x, T); best = None
     for r in range(3):
         if r: x = soften_edges(x, T, 2)          # what the lifting did to the torn edges
         pose(ST); lay = layers(names) + [h() for h in heads]; x1, a, z = lift(x, T, lay, gap, most=most); mv = np.linalg.norm(x1 - x, axis=1); print("    stand, lifted: crossings %d -> %d, %d points moved more than 5 mm, at most %.1f mm" % (a[0], z[0], (mv > .005).sum(), mv.max() * 1e3), flush=True); x = x1
@@ -379,7 +402,7 @@ def robe_pattern():
     ab_r = cap_edge([(W0, 1.93), (.855, 1.99), (.800, 2.10), (.775, 2.24), (.790, 2.34)], [(.880, 2.31), (.850, 2.40), (.975, 2.40), (.930, 2.50), (TB + .055, 2.53), (TB - .02, 2.61), (TB, 2.71)], 4)
     ab_l = m(cap_edge([(W0, 1.93), (.860, 1.99), (.805, 2.09), (.780, 2.22), (.800, 2.33)], [(.905, 2.345), (.870, 2.44), (1.00, 2.45), (.945, 2.56), (TB + .035, 2.62), (TB, 2.71)], 14))
     BK = torn("back", [("hem", hb), ("side_r", sr), ("arm_r", ab_r), ("sh_r", line((TB, 2.71), (N, 2.71))), ("neck", line((N, 2.71), (-N, 2.71))), ("sh_l", line((-N, 2.71), (-TB, 2.71))), ("arm_l", ab_l), ("side_l", sl)], WOOL, {"side_r", "side_l", "sh_r", "sh_l", "neck"},
-              holes=slit((-.455, 1.53), .110, 8, .05, w=.016) + slit((.47, 1.26), .060, 7, -.04, w=.015, bridges=0))
+              holes=())
     # ---- his right front: broad, wraps over the chest to his left side, torn open over the navel
     TF = -.22 - (CAP - NB) * 1.355; hf = rags(-1.05, -.46, [1.10, .92], [.64, .52, .80], [.045, .036], 21, tip=.022); w = .86
     armf = m(cap_edge([(w, 1.90), (.775, 1.97), (.700, 2.07), (.665, 2.19), (.670, 2.30)], [(.760, 2.295), (.720, 2.39), (.835, 2.41), (.775, 2.50), (-TF + .045, 2.54), (-TF, 2.67)], 24)); s2 = line((-w, 1.90), hf[0])
@@ -458,7 +481,7 @@ def robe(h):
     k_ = 10 if ROUGH else 36; modelled(g, d, "back", lambda q: drawn(q, BACK_FOLDS, .22), .042, k_)
     for n in ("front_l", "front_r"): modelled(g, d, n, lambda q, n=n: drawn(q, FRONT_FOLDS[n], .22), .036, k_)
     modelled(g, d, "front_r", sweep_folds, .030, 6 if ROUGH else 24)                  # modelled on, not simulated: the few cm of cloth they need are not there
-    finish(d, W, "robe", names, gap=.007); print("robe total %.1fs" % (time.time() - t0), flush=True)
+    W = with_skin(d.x, d.T, W, g.h); to_hip(d, W, layers(names), g.h); finish(d, W, "robe", names, gap=lambda y: .007 + .016 * pit(y)); print("robe total %.1fs" % (time.time() - t0), flush=True)
 
 # ------------------------------------------------------------------------------------------------ loincloth and belt
 def waist(n=361, off=0.0, zf=1.600, zb=1.675, hull=True):
@@ -491,7 +514,7 @@ def loin(h):
     crumple(g, d, .005, .10, 9); d.run(30, sdf, i, T, T, K, plastic=6, yield_angle=.08, **kw)
     if not ROUGH: d, W = finer(g, d, W, d.rest - r0); remember(g, d, mem, 1.7); crumple(g, d, .0014, .045, 3); lips(g, d, seed=1); kw.update(self_dist=.63 * g.h); d.run(30, sdf, i, T, T, K, **kw); d.report("fine", sdf)
     modelled(g, d, "loin_f", lambda q: drawn(q, LOIN_FOLDS, .16), .048, 8 if ROUGH else 30); modelled(g, d, "loin_b", lambda q: drawn(q, LOIN_FOLDS_B, .16), .030, 8 if ROUGH else 30)
-    finish(d, W, "loin", ()); print("loin total %.1fs" % (time.time() - t0), flush=True)
+    W = ride(repose(d.x, W, ST, B), W, d.T); finish(d, W, "loin", (), gap=lambda y: .0045 + .0125 * ss((-.02 - y[:, 1]) / .10) * ss((1.60 - y[:, 2]) / .09)); print("loin total %.1fs" % (time.time() - t0), flush=True)
 
 class Grid:
     """procedural cloth strips as parametric grids, kept in the tailor's file layout"""
@@ -504,9 +527,7 @@ class Grid:
         """draped pieces join the grids"""
         g = d.g; k = len(s.names); s.co.append(d.x); s.uv.append(g.uv); s.pt.append(g.tri + s.m); s.t.append(d.T + s.n); s.wid.append(g.wid + s.n); s.pid.append(g.pid + k); s.names += g.names; s.ed.update({"edge|%s|%s" % (n, e): g.eid(n, e) + s.m for n, p in g.P.items() for e in p.eidx}); s.n += len(d.x); s.m += len(g.uv)
     def write(s, name, legs=None, h=.012, reach=.05):
-        co, t = np.concatenate(s.co), np.concatenate(s.t).astype(np.int32); lay = layers(("loin",)); co = lift(co, t, lay, .0046)[0]; clearance(co, t, lay, name); W = skin_weights(co, t, h, reach, legs)
-        wid, pid = np.concatenate(s.wid), np.concatenate(s.pid); own = lambda p: np.unique(np.concatenate([wid[pid == i] for i, n in enumerate(s.names) if n.startswith(p)] or [np.zeros(0, int)]))
-        if len(own("tail")): W[own("tail")] = W[own("knot")].mean(0)          # the ends hang from the knot; they do not ride on the thigh behind them
+        co, t = np.concatenate(s.co), np.concatenate(s.t).astype(np.int32); lay = layers(("loin",)); co = lift(co, t, lay, .0046)[0]; clearance(co, t, lay, name); W = ride(co, skin_weights(co, t, h, reach, legs), t)
         put(OUT + "cloth_%s.npz" % name, lambda f: np.savez(f, co=co, tris=t, uv=np.concatenate(s.uv), ptri=np.concatenate(s.pt).astype(np.int32), pid=np.concatenate(s.pid), wid=np.concatenate(s.wid), names=np.array(s.names), rest=np.zeros(0), quads=np.zeros((0, 4), np.int32), W=W.astype(np.float32), **s.ed)); print("  %s: %d verts %d tris" % (name, len(co), len(t)), flush=True); return co, t
 
 def strand(c, out, up, ry, rz, seed, m=40, closed=False, folds=5., amp=.35, run=1.6, twist=0.):
@@ -520,18 +541,28 @@ def strand(c, out, up, ry, rz, seed, m=40, closed=False, folds=5., amp=.35, run=
     P = c[:, None] + out[:, None] * (ry * r * se(np.cos(TH), .85))[..., None] + up[:, None] * (rz * r * se(np.sin(TH), .85))[..., None]; w = 2 * np.pi * np.sqrt((np.mean(ry) ** 2 + np.mean(rz) ** 2) / 2) * 1.25
     return P, np.stack(np.meshgrid(np.linspace(0, L, n + closed), np.linspace(0, w, m + 1), indexing="ij"), -1)
 
+# how much of the thigh below it a spot of the belt goes along with, by angle from the front and height. Tried out in chase, patrol and carry_run: less and the raised thigh comes up through the belt, more and the belt goes into the belly
+RIDE_A, RIDE_Z = (0, 15, 30, 45, 60, 75, 90), (1.40, 1.50, 1.57, 1.64, 1.70, 1.76); RIDE = np.array([(.32, .40, .46, .60, .75, .85, .90), (.16, .28, .34, .50, .66, .78, .80), (.08, .10, .22, .37, .54, .65, .65), (.00, .00, .05, .10, .22, .32, .45), (.00, .00, .00, .03, .06, .14, .35), (.00, .00, .00, .00, .03, .08, .25)])
+def ride(x, W, t, it=8):
+    """the front of the belt with its knot rides up with the thighs instead of being swallowed by them"""
+    from scipy.interpolate import RegularGridInterpolator as RG
+    a = np.degrees(np.arctan2(x[:, 0], Y0 - x[:, 1])); s = RG((RIDE_Z, RIDE_A), RIDE)(np.c_[np.clip(x[:, 2], RIDE_Z[0], RIDE_Z[-1]), np.minimum(np.abs(a), 90)]); lr = ss((x[:, 0] + .07) / .14)
+    q = .5 * np.clip((x[:, 2] - 1.60) / .20, 0, 1); V = np.zeros_like(W); V[:, IX["Hips"]] = (1 - s) * (1 - q); V[:, IX["Spine"]] = (1 - s) * q; V[:, IX["LeftUpLeg"]] = s * lr; V[:, IX["RightUpLeg"]] = s * (1 - lr); k = ss((112 - np.abs(a)) / 25)[:, None]; W = W * (1 - k) + V * k; L = smoother(t, len(x))          # behind, under the robe, it stays as the skin has it
+    for _ in range(it): W = .4 * W + .6 * (L @ W)
+    W[W < 1e-3] = 0; return W / W.sum(1, keepdims=True)
+
 def belt(h):
     t0 = time.time(); pose(B); q = dict(zip(("co", "tris"), layers(("loin",))[0])); b = bod(); bv = kit.BVH(np.concatenate([b.x, q["co"]]), np.concatenate([b.torso, q["tris"] + len(b.x)])); N = 640; ph, path, D = waist(N + 1); ph, D, z = ph[:-1], D[:-1], path[:-1, 2]; R = 0
     for dz in np.linspace(-.085, .060, 11): f, _, d = bv.rays(np.c_[0 * ph, Y0 + 0 * ph, z + dz] + D * 1.2, -D, 0, 1.2); R = np.maximum(R, 1.2 - d)
     from scipy.ndimage import gaussian_filter1d as gf, maximum_filter1d as mf
-    r = gf(mf(R, 23, mode="wrap"), 7, mode="wrap"); fr = ss((np.radians(120) - np.abs(ph)) / 1.0); G = Grid(); s = ph / (2 * np.pi)          # fuller in front, thin under the robe behind
+    r = gf(mf(R, 23, mode="wrap"), 7, mode="wrap"); right = ss((-np.degrees(ph) - 42) / 26); fr = ss((np.radians(120) - np.abs(ph)) / 1.0) * (1 - .9 * right); G = Grid(); s = ph / (2 * np.pi)          # fuller in front, thin under the robe behind and on his right, where the arm needs the room
     up = np.tile((0, 0, 1.), (N, 1)); ring = lambda rr, zz: np.c_[0 * ph, Y0 + 0 * ph, zz] + D * rr[:, None]; tg = np.c_[np.cos(ph), np.sin(ph), 0 * ph]
     # a broad bunched sash, and two lengths of it slung over the outside that cross in front and behind
-    T = .016 * (.45 + .55 * fr); P, U = strand(ring(r + .018 + .008 * fr + T, z - .012 + .004 * np.sin(ph * 3 + 1)), D, up, T, .066 * (.88 + .12 * fr), 5, 72, True, 8., .75, 1.3, 0); G.add("belt", P, U, True, True); base = r + .018 + .008 * fr + 2 * T
+    T = .016 * (.45 + .55 * fr); P, U = strand(ring(r + .018 + .008 * fr - .007 * right + T, z - .012 + .004 * np.sin(ph * 3 + 1)), D, up, T, .066 * (.88 + .12 * fr), 5, 72, True, 8., .75, 1.3, 0); G.add("belt", P, U, True, True); base = r + .018 + .008 * fr - .007 * right + 2 * T
     for i, sg in enumerate((1, -1)):
         a = ph - np.radians(-14); sw = np.sin(a) * sg; zz = z - .010 + .040 * np.tanh(2.2 * sw) / np.tanh(2.2) + .005 * np.sin(ph * 5 + i); top = .5 + .5 * np.cos(a) * sg; dz = np.gradient(zz, ph) / r; T = .013 * (.65 + .35 * fr); near = np.exp(-(sw / .35) ** 2); u = up - tg * dz[:, None]; u /= np.linalg.norm(u, axis=1, keepdims=True); P, U = strand(ring(base + T * .55 + near * top * .022 * (.35 + .65 * fr), zz), D, u, T, .034, 15 + 9 * i, 44, True, 6., .95, 1.9, 0); G.add("belt%d" % (i + 1), P, U, True, True)
-    # knot, left of the middle: two bands slung round all of it
-    k = np.argmin(np.abs(ph - np.radians(20))); o = np.array([0, Y0, z[k] - .010]) + D[k] * (r[k] + .050); n = D[k]; up = np.array([0, 0, 1.]); t = np.cross(up, n)
+    # knot, a hand's breadth left of the middle, between the thighs: two bands slung round all of it
+    k = np.argmin(np.abs(ph - np.radians(12.5))); o = np.array([0, Y0, z[k] - .010]) + D[k] * (r[k] + .050); n = D[k]; up = np.array([0, 0, 1.]); t = np.cross(up, n)
     for i, (w, lean, off, big, tall) in enumerate(((.040, .22, -.012, .0, .074), (.036, -.52, .014, .013, .062))):
         a = np.linspace(-.5, 2 * np.pi - .5, 100); ax = up * np.cos(lean) + t * np.sin(lean); sd = np.cross(n, ax); c = o + t * off + n * np.maximum(np.cos(a) * (.044 + big) + .004, -.010)[:, None] + ax * (np.sin(a) * tall)[:, None] + sd * np.linspace(-.014, .014, 100)[:, None]; out = n * np.cos(a)[:, None] + ax * np.sin(a)[:, None]; P, U = strand(c, out, np.tile(sd, (100, 1)), .013, w, 60 + i, 40, False, 6, .7, 2.2); G.add("knot%d" % i, P, U, False, True)
     # its two torn ends hang down over the loincloth
@@ -572,7 +603,7 @@ def shred(h):
     if not ROUGH: crumple(g, d, .005, .11, 9)
     d.run(40, sdf, i, T_, T_, K, plastic=6, yield_angle=.08, **kw)
     if not ROUGH: d, W = finer(g, d, W, d.rest - r0); remember(g, d, mem); crumple(g, d, .0014, .045, 3); lips(g, d, .010, .022, seed=2); kw.update(self_dist=.63 * g.h); d.run(30, sdf, i, T_, T_, K, **kw); d.report("fine", sdf)
-    finish(d, W, "shred", names); print("shred total %.1fs" % (time.time() - t0), flush=True)
+    r = np.load(next(q for q in (OUT + "cloth_robe.npz", C_ + "cloth_robe.npz") if os.path.exists(q))); W = with_skin(d.x, d.T, W, g.h, (r["co"], r["tris"], r["W"])); finish(d, W, "shred", names); print("shred total %.1fs" % (time.time() - t0), flush=True)
 
 # ------------------------------------------------------------------------------------------------ hood
 def on_head(x, P0, P1):
@@ -599,6 +630,38 @@ def filler():
         s = t[i] + .15 * c ** 2; roll = .017 * np.sin(2 * np.pi * (3.4 * s + .12 * np.sin(3 * c + 1)) + .6) * ss((t[i] - .10) / .15) * (1 - ss((t[i] - .85) / .15)) * (1 - .5 * c ** 2); X[i, :m] = np.c_[w[i] * np.sign(c) * np.abs(c) ** .8, 0 * c + p[i, 0], p[i, 1] - .30 * (1 - np.sin(th) ** .85) + roll]; X[i, m] = (0, p[i, 0], p[i, 1] - .32)
     x = X.reshape(-1, 3); r = m + 1; i, j = np.meshgrid(np.arange(n - 1), np.arange(r), indexing="ij"); a, b = (i * r + j).ravel(), (i * r + (j + 1) % r).ravel(); T = np.concatenate([np.c_[a, b + r, b], np.c_[a, a + r, b + r]]); e = np.arange(1, r - 1); T = np.concatenate([T, np.c_[0 * e, e, e + 1], (n - 1) * r + np.c_[0 * e, e + 1, e]])
     P = bod().P; k = head_share(in_head(x, ST)); W = np.zeros((len(x), len(NAMES))); W[:, IX["Head"]] = k; W[:, IX["Spine2"]] = 1 - k; return (x if P is ST else repose(x, W, ST, P)), T.astype(np.int32)
+
+NAPE = [(-.385, -.045, .055, .165, .020, .026), (-.312, .050, .040, .185, .021, .024), (-.246, -.035, .045, .150, .019, .018)]          # cross folds behind the neck: y of the crest in the middle (stand pose), how far it runs askew, how far it sags, half length, half width, height
+SLOPE = np.array([(-.540, 2.742), (-.440, 2.690), (-.360, 2.632), (-.280, 2.566), (-.215, 2.515)])          # line from the crown to the hump that the slope keeps, (y, z)
+CREST = (-.668, .150, .015, .016)          # the one fold across the crown, falling forward: y (stand pose), half length, half width, height
+def unfold(d, W, e, R, along, across):
+    """draws the patch e < 1 smooth (points R; weights with it), only in the pattern direction `along`, so that spare length standing on itself in creases goes and the shape across stays. From e = .72 outwards the points hold their places"""
+    from scipy.sparse.linalg import splu
+    x, T, n = d.x, d.T, len(d.x); a, b = np.unique(np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1), axis=0).T; dr, dv = across[a] - across[b], along[a] - along[b]
+    c = (dv ** 2 + .03 * dr ** 2) / np.maximum(dv ** 2 + dr ** 2, 1e-12); K = _sp.coo_matrix((np.r_[c, c], (np.r_[a, b], np.r_[b, a])), (n, n)).tocsr(); G = _sp.diags(np.asarray(K.sum(1)).ravel()) - K; D = _sp.diags(1 / np.asarray(K.sum(1)).ravel()) @ G; D = D[np.unique(D[:, R].nonzero()[0])]; fix = np.setdiff1d(np.unique(D.nonzero()[1]), R)
+    m = 10. ** (-8 + 9 * ss((e[R] - .72) / .50)); t = 2e-4; Y = np.c_[x, W]; Z = splu((D[:, R].T @ D[:, R] + t * G[R][:, R] + _sp.diags(m)).tocsc()).solve(np.asarray(m[:, None] * Y[R] - D[:, R].T @ (D[:, fix] @ Y[fix]) - t * (G[R][:, fix] @ Y[fix]))); y = x.copy(); y[R] = Z[:, :3]; W = W.copy(); W[R] = np.clip(Z[:, 3:], 0, None); W[W < 1e-3] = 0; return y, W / W.sum(1, keepdims=True)
+
+def nape(g, d, W, spine):
+    """behind the neck a good foot of spare length stood on itself in creases. It is drawn smooth from the crown to the collar and laid in three broad cross folds instead"""
+    T, n = d.T, len(d.x); q = np.zeros((n, 2)); q[g.wid] = g.uv; k_ = spine[:, 1].argmax(); s_ = spine[k_:][::-1]; v = q[:, 1]; r = np.interp(v, s_[:, 1], s_[:, 0]) - np.abs(q[:, 0])          # r = metres of cloth across to the back seam
+    e = np.maximum(r / .42, np.abs(v - 2.515) / .34); R = np.nonzero((e < 1.3) & (v > 2.1))[0]; y, W = unfold(d, W, e, R, v, r * np.sign(q[:, 0] + 1e-9))
+    L = smoother(T, n); c = 1 - ss((e - .65) / .35); up = np.clip(np.interp(y[:, 1], *SLOPE.T) - y[:, 2], 0, .08) * (1 - ss((np.abs(y[:, 0]) - .05) / .14)) * c * (y[:, 1] > SLOPE[0, 0]) * (y[:, 1] < SLOPE[-1, 0])
+    for _ in range(int((.022 / g.h) ** 2)): up = .4 * up + .6 * (L @ up)
+    y[:, 2] += up; nr = broad(y, T, .035 / g.h); H = np.zeros(n)
+    for y0, sk, sg, ln, wd, hg in NAPE: q = y[:, 0] / ln; u = (y[:, 1] - (y0 + sk * q - sg * (q * q - .25) + .008 * noise3(np.c_[y[:, 0] / .07, 0 * q + y0 * 50, 0 * q], 3))) * 1.15; H = np.maximum(H, hg * np.exp(-(np.abs(u) / (wd * (1.1 - .25 * np.clip(q, -1, 1) ** 2))) ** 2.2) * ss((1 - np.abs(q)) / .45))
+    y += nr * (H * c)[:, None]; print("  nape: %d points drawn smooth, moved at most %.0f mm" % (len(R), np.linalg.norm(y - d.x, axis=1).max() * 1e3)); d.x[:] = y; return W
+
+def broad(x, T, r):
+    """normals averaged over r edges"""
+    n = kit.vertex_normals(x, T); L = smoother(T, len(x))
+    for _ in range(int(r ** 2)): n = L @ n
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+
+def crest(g, d, W, spine):
+    """a hand's breadth of spare length over the skull fell forward in one drape and rolled up backwards in the next. It is drawn smooth and laid in one low fold that falls forward"""
+    n = len(d.x); q = np.zeros((n, 2)); q[g.wid] = g.uv; q[:, 0] = np.abs(q[:, 0]); r, i = cKDTree(spine).query(q); s = arclen(spine)[i]; e = np.maximum(r / .27, np.abs(s - .35) / .24); R = np.nonzero(e < 1.3)[0]; y, W = unfold(d, W, e, R, s, r * np.where(d.x[:, 0] < 0, -1, 1)); nr = broad(y, d.T, .03 / g.h)
+    y0, ln, wd, hg = CREST; p = y[:, 0] / ln; u = y[:, 1] - (y0 + .035 * p * p + .012 * p + .006 * noise3(np.c_[y[:, 0] / .06, 0 * p + 7, 0 * p], 3)); H = hg * np.where(u < 0, np.exp(-(np.abs(u) / (.55 * wd)) ** 2.2), np.exp(-(np.abs(u) / (2.6 * wd)) ** 1.6)) * ss((1 - np.abs(p)) / .6) * (1 - ss((e - .65) / .35))
+    y += nr * H[:, None]; print("  crown: %d points drawn smooth, moved at most %.0f mm" % (len(R), np.linalg.norm(y - d.x, axis=1).max() * 1e3)); d.x[:] = y; return W
 
 PULL = {1: [([(.50, 2.93), (.38, 2.68), (.26, 2.33)], .030, 1.0, 1), ([(.66, 2.80), (.50, 2.55), (.33, 2.25)], .034, .9, 2), ([(.36, 2.97), (.27, 2.78), (.19, 2.50)], .024, .6, 3)],          # folds drawn on both sides of the hood: from under the crown they pull forwards and down to the throat
        -1: [([(.53, 2.91), (.36, 2.64), (.24, 2.36)], .034, 1.0, 5), ([(.70, 2.74), (.53, 2.47), (.37, 2.22)], .030, .8, 6), ([(.40, 2.97), (.30, 2.84), (.20, 2.66)], .024, .7, 7)]}
@@ -646,8 +709,11 @@ def hood(h):
     if not ROUGH: crumple(g, d, .005, .12, 6)
     d.run(40, sdf, i, T, T, K, plastic=6, yield_angle=.08, **kw); d.report("creased", sdf)
     if not ROUGH: d, W = finer(g, d, W, d.rest - r0); remember(g, d, mem); crumple(g, d, .0014, .045, 3); kw.update(self_dist=.63 * g.h); d.run(30, sdf, i, T, T, K, **kw); d.report("fine", sdf)
+    W = nape(g, d, crest(g, d, W, spine), spine)
     for n, sg in (("hood_l", 1), ("hood_r", -1)): modelled(g, d, n, lambda q, sg=sg: drawn(q * (sg, 1), PULL[sg]), .026, 6 if ROUGH else 20)
     blunt(d, h=g.h); blunt(d, .055, .006, g.h, lambda x: ss((in_head(x, ST)[:, 2] - 1.645) / .025))          # the fold over the crown is a fold, not a comb
+    side = lambda x: ss((np.abs(x[:, 0]) - .06) / .04) * ss((.27 - np.abs(x[:, 0])) / .05) * ss((x[:, 1] + .56) / .05) * ss((-.33 - x[:, 1]) / .05) * ss((x[:, 2] - 2.44) / .03) * ss((2.68 - x[:, 2]) / .05)
+    blunt(d, .045, .005, g.h, side)          # beside the neck the foot of the pulled folds closed to a slit that turned into a black nick in the reduced mesh
     x = finish(d, W, "hood", names, heads=(head_form,), most=.045); k = x[:, 2].argmax(); print("  standing: hood top z %.3f at y %.3f (at most 2.83)" % (x[k, 2], x[k, 1])); print("hood total %.1fs" % (time.time() - t0), flush=True)
 
 if __name__ == "__main__":

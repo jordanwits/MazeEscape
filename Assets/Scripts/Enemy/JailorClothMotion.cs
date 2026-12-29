@@ -285,19 +285,21 @@ public class JailorClothMotion : MonoBehaviour
         _smoothVelocity += ((origin - _lastRootPosition) / dt - _smoothVelocity) * blend;
         _smoothSpin += (spin - _smoothSpin) * blend;
 
-        // A frame in which the Animator did not write the bones (culled, paused) still holds last frame's lag. Adding to
-        // that would pile up without end, so such bones go back to what the clip gave them. Exact comparison on purpose.
+        // What the Animator did not write this frame (culled, paused, or a channel that is constant in every clip) still
+        // holds last frame's lag. Adding to that would pile up without end, so it goes back to what the clip gave it;
+        // position and rotation each for itself. Exact comparison on purpose.
         for (int i = 0; i < _cloth.Length; i++)
         {
             ref ClothBone c = ref _cloth[i];
             c.bone.GetLocalPositionAndRotation(out Vector3 localPosition, out Quaternion localRotation);
-            if (c.shown && localPosition.Equals(c.shownLocalPosition) && localRotation.Equals(c.shownLocalRotation))
-            {
+            bool stalePosition = c.shown && localPosition.Equals(c.shownLocalPosition);
+            bool staleRotation = c.shown && localRotation.Equals(c.shownLocalRotation);
+            if (!stalePosition)
+                c.clipLocalPosition = localPosition;
+            if (!staleRotation)
+                c.clipLocalRotation = localRotation;
+            if (stalePosition || staleRotation)
                 c.bone.SetLocalPositionAndRotation(c.clipLocalPosition, c.clipLocalRotation);
-                continue;
-            }
-            c.clipLocalPosition = localPosition;
-            c.clipLocalRotation = localRotation;
         }
 
         for (int i = 0; i < _cloth.Length; i++)

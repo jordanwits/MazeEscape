@@ -64,3 +64,11 @@ director's "best fix" for the mirrored attention pose. Feet stay on STAND_XY and
 - grab and put_down: the fist's window stays exactly where it was (world height and distance), only the start or end pose changed.
 - jump, chase, patrol, carry_idle, carry_run, stagger are not touched by this. `carry_jump.npz` is rebuilt by the lead from chase, jump and carry_run.
 - If your script had copied numbers from the old pose, read them from `stance()` again.
+
+## After the clips: room for the arms, the robe, the skin (29 Dec, final build)
+`all.sh <blend> <fbx dir> <texture dir> 2048 mesh arms cloth paint` builds everything; give `arms` whenever robe, chain or a clip changes.
+- `elbowroom.py` lets the robe hang as if the arms were not there and finds, per frame, how far each arm has to turn outwards to clear chain and robe (at most 17 degrees). Result: `cache/clips/arm_out.npz`, which `motion.load()` adds to every clip. Scripts that MAKE clips set `motion.RAW = True` and read them without it.
+- `robesim.py` then simulates the robe with the arms as obstacles; he lowers his arms in the first round, or a sleeve ends up on the wrong side of the elbow.
+- `settle.py` sinks skin that would come through the cloth in any clip. It changes the mesh, so tangents and bake come after it.
+- Skin and leg wraps under a shackle must follow the bone the shackle follows (`under_iron` in game.py), and cloth on the shoulder needs the same Arm / ArmTwist split as the skin (`twist_arm`), or one cuts through the other.
+- The share of the hand's turn that ForeArmTwist takes stands in two places: `rigbones.py` and `controls.py` (.65).

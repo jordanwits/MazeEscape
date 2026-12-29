@@ -30,6 +30,7 @@ def idle0():
 ALL = dict(stance=idle0, patrol=patrol, chase=chase)
 
 if __name__ == "__main__":
+    M.RAW = True
     import strip, json
     for n in (sys.argv[1:] or ALL):
         m = ALL[n](); m.save(); print(json.dumps(M.report(m), default=str, indent=None)); print(strip.sheet(m, "s,f", 10, size=300)[0])

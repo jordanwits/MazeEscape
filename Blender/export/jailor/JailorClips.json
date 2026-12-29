@@ -1,0 +1,111 @@
+{
+ "clips": [
+  {
+   "name": "Idle",
+   "seconds": 8.4,
+   "speed": 0.0,
+   "steps": [],
+   "enter": 0.0
+  },
+  {
+   "name": "Patrol",
+   "seconds": 2.6,
+   "speed": 2.2,
+   "steps": [
+    0.141,
+    0.372,
+    0.641,
+    0.897
+   ],
+   "enter": 0.05
+  },
+  {
+   "name": "Chase",
+   "seconds": 1.7333,
+   "speed": 4.0,
+   "steps": [
+    0.135,
+    0.365,
+    0.635,
+    0.885
+   ],
+   "enter": 0.05
+  },
+  {
+   "name": "Jump",
+   "seconds": 1.0,
+   "speed": 4.0,
+   "steps": [],
+   "enter": 0.0
+  },
+  {
+   "name": "Grab",
+   "seconds": 1.7333,
+   "speed": 0.0,
+   "steps": [],
+   "enter": 0.0
+  },
+  {
+   "name": "CarryIdle",
+   "seconds": 4.4,
+   "speed": 0.0,
+   "steps": [],
+   "enter": 0.0
+  },
+  {
+   "name": "CarryRun",
+   "seconds": 1.6,
+   "speed": 6.0,
+   "steps": [
+    0.146,
+    0.396,
+    0.667,
+    0.896
+   ],
+   "enter": 0.208
+  },
+  {
+   "name": "CarryJump",
+   "seconds": 1.0,
+   "speed": 4.0,
+   "steps": [],
+   "enter": 0.0
+  },
+  {
+   "name": "PutDown",
+   "seconds": 1.6,
+   "speed": 0.0,
+   "steps": [],
+   "enter": 0.0
+  },
+  {
+   "name": "FlashHit",
+   "seconds": 1.0,
+   "speed": 0.0,
+   "steps": [],
+   "enter": 0.0
+  },
+  {
+   "name": "Stagger",
+   "seconds": 3.0,
+   "speed": 1.0,
+   "steps": [
+    0.122,
+    0.456,
+    0.667,
+    0.867
+   ],
+   "enter": 0.0
+  },
+  {
+   "name": "Search",
+   "seconds": 6.8,
+   "speed": 0.0,
+   "steps": [],
+   "enter": 0.0
+  }
+ ],
+ "jumpLandsInMove": 0.1731,
+ "jumpLandsInCarryRun": 0.1667,
+ "jumpLandingSeconds": 0.516
+}

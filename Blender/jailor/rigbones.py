@@ -67,7 +67,7 @@ def world(m, hang=None):
     for i in range(52, NB): p = PARENT[i]; M[:, i] = M[:, p]; H[:, i] = H[:, p] + np.einsum("fij,j->fi", M[:, p], HEADS[i] - HEADS[p])
     for s in ("Left", "Right"):
         ax = unit(BH[IX[s + "ForeArm"]] - BH[IX[s + "Arm"]]); p, b = NX[P_ + s + "Shoulder"], NX[P_ + s + "Arm"]; L = np.einsum("fji,fjk->fik", M[:, p], M[:, b]); a = twist_part(L, ax); M[:, NX[s + "ArmTwist"]] = M[:, b] @ about(ax, -.75 * a)
-        ax = unit(BH[IX[s + "Hand"]] - BH[IX[s + "ForeArm"]]); p, b = NX[P_ + s + "ForeArm"], NX[P_ + s + "Hand"]; L = np.einsum("fji,fjk->fik", M[:, p], M[:, b]); a = twist_part(L, ax); M[:, NX[s + "ForeArmTwist"]] = M[:, p] @ about(ax, .5 * a)
+        ax = unit(BH[IX[s + "Hand"]] - BH[IX[s + "ForeArm"]]); p, b = NX[P_ + s + "ForeArm"], NX[P_ + s + "Hand"]; L = np.einsum("fji,fjk->fik", M[:, p], M[:, b]); a = twist_part(L, ax); M[:, NX[s + "ForeArmTwist"]] = M[:, p] @ about(ax, .65 * a)
     if hang is not None: hang(M, H, m)
     return M, H
 

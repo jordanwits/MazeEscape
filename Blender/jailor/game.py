@@ -10,7 +10,7 @@ from slim import slim, wedges
 from surf import adjacency
 HERE = R.HERE; C = R.C_; NB = R.NB; NX = R.NX; P_ = R.P_; unit = R.unit
 ss = lambda x: (lambda c: c * c * (3 - 2 * c))(np.clip(x, 0, 1))
-BUDGET = dict(flesh=11500, robe=4200, hood=1900, shred=800, loin=1300, belt=800)
+BUDGET = dict(flesh=11500, robe=4200, hood=1900, shred=800, loin=1300, belt=1200)
 PRIO = dict(face=2.6, hands=1.35, feet=1.0, flesh=.75, eye=3.0)          # texel density against plain cloth and iron
 
 def limit(W, n=4, least=.01):
@@ -23,19 +23,44 @@ def smooth_w(W, t, n, it):
     return W
 
 # ---------------------------------------------------------------- weights beyond the body bones
+_B = {}
+def band(s, k):
+    """lower end of the wrist or ankle iron, as a share of the forearm or shin (0 elbow or knee .. 1 wrist or ankle)"""
+    if not _B:
+        d = np.load(C + "iron_lo.npz", allow_pickle=True); nm = [str(n) for n in d["names"]]; x = d["co"].astype(float)
+        for S in ("Left", "Right"):
+            for q, a, b in (("wrist", "ForeArm", "Hand"), ("ankle", "Leg", "Foot")): a, b = R.HEADS[NX[P_ + S + a]], R.HEADS[NX[P_ + S + b]]; m = np.isin(d["part"], [i for i, n in enumerate(nm) if n.startswith("shackle_%s_%s_half" % (q, S[0]))]); _B[S, q] = min(float(np.percentile((x[m] - a) @ (b - a) / ((b - a) @ (b - a)), 98)), .99)
+    return _B[s, k]
+
+def under_iron(x, W, k):
+    """what lies under a shackle moves with the shackle: wrist and ankle only bend below its lower edge, or hand and heel cut through the iron"""
+    for s in ("Left", "Right"):
+        a, b = (("ForeArm", "Hand") if k == "wrist" else ("Leg", "Foot")); a, b = R.HEADS[NX[P_ + s + a]], R.HEADS[NX[P_ + s + b]]; i = NX[s + "ForeArmTwist"] if k == "wrist" else NX[P_ + s + "Leg"]; j = NX[P_ + s + ("Hand" if k == "wrist" else "Foot")]
+        u = (x - a) @ (b - a) / ((b - a) @ (b - a)); e = band(s, k); end = max(e + .09, 1.06); m = ss((u - e) / (end - e)); lim = u < end; more = [NX[P_ + s + "ToeBase"]] if k == "ankle" else [n for n in range(52) if P_ + s + "Hand" in R.NAMES[n] and n != j]; T = W[:, i] + W[:, j]; T = np.where(lim, T + W[:, more].sum(1), T)
+        W[:, j] = np.where(lim, T * m, W[:, j]); W[:, i] = np.where(lim, T * (1 - m), W[:, i]); W[np.ix_(lim, more)] = 0
+    return W
+
+def twist_arm(x, W):
+    """for skin and for the cloth on it alike: where only one of them follows the turn of the arm, the cloth is dragged off the shoulder when he turns it"""
+    for s in ("Left", "Right"):
+        a, f = (R.HEADS[NX[P_ + s + k]] for k in ("Arm", "ForeArm")); u = np.clip((x - a) @ (f - a) / ((f - a) @ (f - a)), 0, 1); i, j = NX[P_ + s + "Arm"], NX[s + "ArmTwist"]; w = W[:, i].copy(); m = 1 - ss((u - .15) / .5); W[:, j] += w * m; W[:, i] = w * (1 - m)
+    return W
+
 def twist(x, W):
     """the turn of a hand spreads over the whole forearm, the turn of an arm over the whole upper arm: Arm / ForeArm hand part of their share to the twist bones"""
     for s in ("Left", "Right"):
-        a, f, h = (R.HEADS[NX[P_ + s + k]] for k in ("Arm", "ForeArm", "Hand")); u = np.clip((x - f) @ (h - f) / ((h - f) @ (h - f)), 0, 1); i, j, k = NX[P_ + s + "ForeArm"], NX[s + "ForeArmTwist"], NX[P_ + s + "Hand"]; w = W[:, i].copy(); m = ss((u - .10) / .42); W[:, j] += w * m; W[:, i] = w * (1 - m); q = ss((u - .62) / .34) * W[:, j]; W[:, j] -= q; W[:, k] += q
-        u = np.clip((x - a) @ (f - a) / ((f - a) @ (f - a)), 0, 1); i, j = NX[P_ + s + "Arm"], NX[s + "ArmTwist"]; w = W[:, i].copy(); m = 1 - ss((u - .15) / .5); W[:, j] += w * m; W[:, i] = w * (1 - m)
-    return W
+        a, f, h = (R.HEADS[NX[P_ + s + k]] for k in ("Arm", "ForeArm", "Hand")); u = np.clip((x - f) @ (h - f) / ((h - f) @ (h - f)), 0, 1); i, j, k = NX[P_ + s + "ForeArm"], NX[s + "ForeArmTwist"], NX[P_ + s + "Hand"]; w = W[:, i].copy(); m = ss((u - .10) / .42); W[:, j] += w * m; W[:, i] = w * (1 - m)
+    W = twist_arm(x, W)
+    return under_iron(x, under_iron(x, W, "wrist"), "ankle")
 
 def along(z, levels):
     """share of every bone of a hanging chain at a height: half and half at the joints"""
     levels = np.asarray(levels, float); n = len(levels) - 1; mid = (levels[:-1] + levels[1:]) / 2; s = np.interp(-z, -mid, np.arange(n)); k = np.clip(np.floor(s).astype(int), 0, n - 1); f = s - k; o = np.zeros((len(z), n)); o[np.arange(len(z)), k] = 1 - f; o[np.arange(len(z)), np.minimum(k + 1, n - 1)] += f; return o
 
 def robe_weights(x, W, t, top=(1.74, 1.50), inner=0):
-    """above the waist the robe belongs to the body, below it to the columns of bones round the hips"""
+    """above the waist the robe belongs to the body, below it to the columns of bones round the hips. Not to the thighs: the game turns them after the clip (JailorFootPlant.cs) and the seat of the robe would kink away from the columns, which hang on the hips"""
+    W = W.copy()
+    for k in ("LeftUpLeg", "RightUpLeg"): W[:, NX[P_ + "Hips"]] += W[:, NX[P_ + k]]; W[:, NX[P_ + k]] = 0
     a = np.degrees(np.arctan2(x[:, 0] - R.AXIS[0], -(x[:, 1] - R.AXIS[1]))); an = np.array([q[1] for q in R.ROBE], float); o = np.argsort(an); an = an[o]; nm = [R.ROBE[i][0] for i in o]; e = np.r_[an[-1] - 360, an, an[0] + 360]; ix = np.r_[len(an) - 1, np.arange(len(an)), 0]; k = np.clip(np.searchsorted(e, a) - 1, 0, len(e) - 2); f = ss((a - e[k]) / (e[k + 1] - e[k]))
     L = along(x[:, 2], R.ROBE_Z); H = np.zeros_like(W)
     for q in range(len(an)):
@@ -52,6 +77,14 @@ def loin_weights(x, W, t):
 
 def hood_weights(x, W, t):
     a, b = R.HEADS[NX["HoodTip_1"]], R.TAILS[NX["HoodTip_2"]]; d = b - a; u = (x - a) @ d / (d @ d); m = ss((u + .25) / .55); q = ss((u - .30) / .45); H = np.zeros_like(W); H[:, NX["HoodTip_1"]] = 1 - q; H[:, NX["HoodTip_2"]] = q; h = W[:, NX[P_ + "Head"]]; m = (m * ss((h - .5) / .4))[:, None]; return W * (1 - m) + H * m
+
+def belt_weights(x, W, t):
+    """sash and knot move as cloth.py weighted them, with the hips and a little with the thighs. The loose tails lie on the loincloth, which gives way to the thighs"""
+    d = np.load(C + "cloth_belt.npz"); nm = [str(n) for n in d["names"]]; pid = np.zeros(len(x), int); pid[d["wid"]] = d["pid"]
+    q = np.load(C + "cloth_loin.npz"); y = q["co"].astype(float); Y = loin_weights(y, wide(q["W"].astype(float)), q["tris"]); Y = smooth_w(Y, q["tris"], len(y), 6); W = W.copy()
+    tl = np.isin(pid, [i for i, n in enumerate(nm) if n.startswith("tail")])
+    if tl.any(): f, b, _ = kit.BVH(y, q["tris"]).closest(x[tl]); L = (b[:, :, None] * Y[q["tris"][f]]).sum(1); top = x[tl, 2].max(); m = ss((top - x[tl, 2]) / .10)[:, None]; W[tl] = W[tl] * (1 - m) + L * m
+    return W
 
 # ---------------------------------------------------------------- flesh
 def flesh_hi():
@@ -110,24 +143,33 @@ def eyes(bag):
 # ---------------------------------------------------------------- iron and wraps
 def iron(bag):
     import iron as I, wraps as Wr
-    robe = np.load(C + "cloth_robe.npz"); rb = kit.BVH(robe["co"], robe["tris"]); rw = robe_weights(robe["co"].astype(float), wide(robe["W"].astype(float)), None); one = lambda n: (np.arange(NB) == NX[n]).astype(float); cnt = {}
+    one = lambda n: (np.arange(NB) == NX[n]).astype(float); cnt = {}
     for f, mod in (("iron", I), ("wraps", Wr)):
         for p in mod.build("lo"):
             x = p["co"].astype(float); n = p["name"]; b = P_ + p["bone"] if p["bone"] else None; c = x.mean(0); mat = "cloth" if f == "wraps" else "body"
-            if n.startswith("chain_") : t_, w3, _ = rb.closest(c[None]); w = np.repeat(limit((w3[0][:, None] * rw[robe["tris"][t_[0]]]).sum(0)[None], 3), len(x), 0)
-            elif n == "ring": w = np.repeat(one("ChainRing_1")[None], len(x), 0)
+            if n.startswith("chain_") or n == "ring": w = np.repeat(one(P_ + "Hips")[None], len(x), 0)          # chain_on_robe() replaces it once the robe is there
             elif n.startswith("strand"):
                 s = "L" if c[0] > .065 else "R" if c[0] < -.065 else "C"; z = [R.HEADS[NX["Strand%s_1" % s]][2], R.HEADS[NX["Strand%s_2" % s]][2], R.TAILS[NX["Strand%s_2" % s]][2]]; L = along(x[:, 2], z); m = ss((z[0] - x[:, 2]) / .05)[:, None]; w = one(P_ + "Head")[None] * (1 - m) + m * (L[:, :1] * one("Strand%s_1" % s) + L[:, 1:] * one("Strand%s_2" % s))
             elif "stub" in n or "link" in n: k = "ChainWrist_1" if x[:, 2].mean() > 1 else "ChainAnkle_1"; w = np.repeat(one(k)[None], len(x), 0)
             elif n.startswith(("strap", "buckle")) or ("ForeArm" in (p["bone"] or "")): s = "Left" if c[0] > 0 else "Right"; w = np.repeat(one(s + "ForeArmTwist")[None], len(x), 0)
-            elif n.startswith("wrap") and "W" in p: w = wide(p["W"].astype(float))
+            elif n.startswith("wrap") and "W" in p: w = under_iron(x, wide(p["W"].astype(float)), "ankle")
             else: w = np.repeat(one(b)[None], len(x), 0)
             bag.add(n, mat, x, p.get("n", kit.vertex_normals(x, p["tris"])), w, p["tris"], p["uv"].astype(float), np.array(["%s:%s" % (f, i) for i in p["isl"]]), (f, n)); k = n.split("_")[0]; cnt[k] = cnt.get(k, 0) + len(p["tris"])
     print("  iron and wraps", cnt, flush=True)
 
+def chain_on_robe(bag):
+    """every link moves like the spot of the finished robe it lies on, evened out along the chain: with weights of its own (or cut to other bones than its neighbour's) links drift up to 19 cm apart when he runs"""
+    r = next(p for p in bag.p if p["name"] == "robe"); L = [p for p in bag.p if p["name"].startswith("chain_")]; t, w, _ = kit.BVH(r["x"], r["t"]).closest(np.array([p["x"].mean(0) for p in L])); W = (w[:, :, None] * r["W"][r["t"][t]]).sum(1)
+    for _ in range(2): q = W.copy(); q[1:-1] = .25 * W[:-2] + .5 * W[1:-1] + .25 * W[2:]; W = q
+    # the big ring is part of the chain: with the two links that hold it, it moves as one piece
+    nm = [p["name"] for p in L]; k = [nm.index(n) for n in ("chain_ring_link_a", "chain_ring_link_b") if n in nm]; g = W[k].mean(0); W[k] = g; W = limit(W)
+    for p, w in zip(L, W): p["W"] = np.repeat(w[None], len(p["x"]), 0)
+    for p in bag.p:
+        if p["name"] == "ring": p["W"] = np.repeat(W[k[0]][None], len(p["x"]), 0)
+
 # ---------------------------------------------------------------- cloth
 def cloth(bag, name, target, weigh):
-    d = np.load(C + "cloth_%s.npz" % name); x = d["co"].astype(float); W = wide(d["W"].astype(float)); W = weigh(x, W, d["tris"]); W = smooth_w(W, d["tris"], len(x), 6 if name != "belt" else 0); o = slim(x, d["wid"].astype(np.int32), d["uv"], d["ptri"], target, cap=.12, seam=.06, flat=3e-5); wid = d["wid"]; p, inv = np.unique(wid[o], return_inverse=True); t = inv.reshape(-1, 3).astype(np.int32); X = x[p]
+    d = np.load(C + "cloth_%s.npz" % name); x = d["co"].astype(float); W = twist_arm(x, wide(d["W"].astype(float))); W = weigh(x, W, d["tris"]); W = smooth_w(W, d["tris"], len(x), 6 if name != "belt" else 0); o = slim(x, d["wid"].astype(np.int32), d["uv"], d["ptri"], target, cap=.12, seam=.06, flat=3e-5); wid = d["wid"]; p, inv = np.unique(wid[o], return_inverse=True); t = inv.reshape(-1, 3).astype(np.int32); X = x[p]
     n = kit.vertex_normals(X, t); names = d["names"]; bag.add(name, "cloth", X, n, W[p], t, d["uv"][o], np.array(["%s/%s" % (name, names[i]) for i in d["pid"][o[:, 0]]]), ("cloth", name), lab=d["pid"][o[:, 0]]); print("  %-6s %5d tris" % (name, len(t)), flush=True)
 
 class Bag:
@@ -152,6 +194,7 @@ def packed(bag, quick):
 if __name__ == "__main__":
     t0 = time.time(); bag = Bag(); lay = [(np.load(C + "cloth_%s.npz" % n)["co"].astype(float), np.load(C + "cloth_%s.npz" % n)["tris"]) for n in ("robe", "hood", "shred", "loin", "belt")]
     flesh(bag, lay, BUDGET["flesh"]); eyes(bag); iron(bag)
-    for n, w in (("robe", robe_weights), ("hood", hood_weights), ("shred", lambda x, W, t: W), ("loin", loin_weights), ("belt", lambda x, W, t: W)): cloth(bag, n, BUDGET[n], w)
+    for n, w in (("robe", robe_weights), ("hood", hood_weights), ("shred", lambda x, W, t: W), ("loin", loin_weights), ("belt", belt_weights)): cloth(bag, n, BUDGET[n], w)
+    chain_on_robe(bag)
     print("total %d tris (%d body, %d cloth), %d points, %.0fs" % (bag.tris(), bag.tris("body"), bag.tris("cloth"), sum(len(p["x"]) for p in bag.p), time.time() - t0), flush=True); packed(bag, "--quick" in sys.argv)
     pickle.dump(dict(parts=bag.p, bones=R.BONES, chains=R.CHAINS), open(C + "game.tmp", "wb")); os.replace(C + "game.tmp", C + "game.pkl"); print("done %.0fs" % (time.time() - t0))

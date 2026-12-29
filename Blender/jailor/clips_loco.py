@@ -282,6 +282,7 @@ JUMP_ARMS = [("LeftShoulder", Y, 12.9, 0.0, 0.0, 0.0), ("LeftShoulder", Z, -3.5,
 ALL = dict(patrol=patrol, chase=chase, jump=jump)
 
 if __name__ == "__main__":
+    M.RAW = True
     import strip
     a = [q for q in sys.argv[1:] if not q.startswith("--")]
     for n in (a or ALL):

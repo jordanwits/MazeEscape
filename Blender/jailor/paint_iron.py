@@ -118,10 +118,10 @@ def _place(X, G):
             key = "_".join(s.split("_")[:3]); hv = np.concatenate([G[key + "_half_a"][2], G[key + "_half_b"][2]]); c = (hv.max(0) + hv.min(0)) / 2; _, _, V = np.linalg.svd(hv - hv.mean(0), full_matrices=False); ax = V[2] * -np.sign(V[2][2]); q = p - c; t = q @ ax; e = unit3(q - t[:, None] * ax); face = (e * m).sum(1); T = np.percentile(np.abs(t), 98); ank = "ankle" in s
             src = [(G[key + "_" + f][0], unit3(G[key + "_" + f][0] - c - ((G[key + "_" + f][0] - c) @ ax) * ax)) for f in ("hinge", "pin", "eye")]; cr, tl = runs(p, m, src, ax, 40 + i, w=.0045, L=(.03, .07), r=.017, deep=.03)
             o["crust"][k] = cr; o["tail"][k] = tl; o["rust"][k] = .02 + .30 * ank + .7 * ss(-face * 1.5) + r.uniform(-.2, .15); o["rub"][k] = .35 * ss(face * 1.5) + .65 * ss((np.abs(t) / T - .60) / .3) * (1. if not ank else .45); o["edge"][k] = 1. if not ank else .65; o["grease"][k] = .7 * ss(-face * 1.5) + .35 * ss((t / T - .5) / .5) * (not ank)
-            if not s.endswith(("half_a", "half_b")): o["rust"][k] += .1; o["rub"][k] = .5; o["crust"][k] = 0; o["tail"][k] = 0
+            if not s.endswith(("half_a", "half_b", "half_c")): o["rust"][k] += .1; o["rub"][k] = .5; o["crust"][k] = 0; o["tail"][k] = 0
             if ank:          # black scale, a bare upper rim, mud only on the lowest 2.5 cm and in the gap of the hinge
                 d, v, per = along(uv[k], G[s][3]); T = np.ptp(G[s][3][..., 1]); br = ss((fbm(np.stack([v * 17, 0 * v + i * 3.3, 0 * v], 1), 2, 5) + .28) / .16); low = c + ax * .0425; bot = (low - p) @ ax
-                if s.endswith(("half_a", "half_b")):
+                if s.endswith(("half_a", "half_b", "half_c")):
                     sg = np.sign(np.corrcoef(d, -t)[0, 1]); hw = (per + .0041) / 4 - .0046; top = hw - sg * d; und = hw + sg * d; _, tl = runs(p, m, src[::2], ax, 40 + i, w=.0045, L=(.03, .07), r=.017, deep=.03); o["tail"][k] = tl; o["rust"][k] = -.15 + .55 * ss(-face * 1.5) + r.uniform(-.05, .05); o["edge"][k] = .35; o["rub"][k] = .30 * ss(face * 1.5); o["line"][k] = np.maximum(br * ss((top + .0050) / .003) * ss((.0084 - top + .0012 * fbm(p * 120, 2, 15)) / .0026), .55 * ss((br - .4) / .3) * ss((und + .003) / .003) * ss((.0040 - und) / .0030)); o["calm"][k] = .45; o["soft"][k] = .7; o["warm"][k] = .4
                     o["mud"][k] = np.maximum(ss((.027 - und) / .013) * ss((.05 - np.abs(face - 1) * .02) / .05), ss((v - T + .012) / .006)) * (face > -.5)
                 elif s.endswith("_hinge"):

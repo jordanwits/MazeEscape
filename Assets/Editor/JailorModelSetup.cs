@@ -109,11 +109,15 @@ public static class JailorModelSetup
             string name = MaterialNames[i];
             string path = MaterialFolder + name + ".mat";
             var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            // Cloth is one layer thick and seen from both sides (inside of the hood, open robe).
+            bool cloth = name.EndsWith("Cloth", StringComparison.Ordinal);
+            Shader shader = Shader.Find(cloth ? "MazeEscape/TwoSidedLit" : "Universal Render Pipeline/Lit");
             if (material == null)
             {
-                material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+                material = new Material(shader);
                 AssetDatabase.CreateAsset(material, path);
             }
+            material.shader = shader;
 
             Texture2D normal = ImportTexture(name, "Normal", false, true, false);
             Texture2D metallic = ImportTexture(name, "MetallicSmoothness", false, false, true);
@@ -128,8 +132,6 @@ public static class JailorModelSetup
             material.SetFloat("_SmoothnessTextureChannel", 0f);
             material.SetTexture("_OcclusionMap", occlusion);
             material.SetFloat("_OcclusionStrength", 1f);
-            // Cloth is one layer thick and seen from both sides (inside of the hood, open robe).
-            bool cloth = name.EndsWith("Cloth", StringComparison.Ordinal);
             material.SetFloat("_Cull", (float)(cloth ? UnityEngine.Rendering.CullMode.Off : UnityEngine.Rendering.CullMode.Back));
             material.doubleSidedGI = cloth;
             SetKeyword(material, "_NORMALMAP", normal != null);
