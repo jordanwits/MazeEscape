@@ -47,3 +47,8 @@ The robe's inner side uses the same texture: do not paint anything that would lo
 - Robe and hood have drifted to a mid brown. They are black wool gone brown at the edges: the brown belongs on hems, tears and worn spots, the big areas stay near .025 to .045 and almost neutral.
 - Legs and arms: the dirt works. Keep the forearms and the face paler than the thighs, they carry the read in the dark.
 - Leg wraps come out as light as the skin from 3 m away; one step darker and greyer so that shins and wraps separate.
+
+## How the maps reach Unity (29 Dec)
+- `Jailor_*_MetallicSmoothness.png`: metal in red, occlusion in green, smoothness in alpha. URP Lit reads its metal and its occlusion slot from these channels, so both slots get this one texture.
+- `Jailor_*_Occlusion.png` is still written for looking at; the game does not use it and copyin.sh leaves it out.
+- JailorModelSetup.cs sets BC7 (colour, metal) and BC5 (normal). Unity's default formats show blocks on the face.

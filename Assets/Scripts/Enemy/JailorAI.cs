@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using Unity.Netcode;
 using Unity.Netcode.Components;
@@ -5,9 +6,6 @@ using UnityEngine;
 using UnityEngine.AI;
 using UnityEngine.SceneManagement;
 using UnityEngine.Serialization;
-#if UNITY_EDITOR
-using UnityEditor;
-#endif
 
 [DisallowMultipleComponent]
 [RequireComponent(typeof(Animator))]
@@ -295,14 +293,38 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     [SerializeField] float idleSpeedDeadZone = 0.08f;
 
     [Header("Audio")]
-    [Tooltip("Played once when the Jailor successfully picks up a player.")]
-    [SerializeField] AudioClip jailorLaughClip;
-    [SerializeField, Range(0f, 1f)] float jailorLaughVolume = 0.3f;
-    [SerializeField] AudioSource jailorLaughAudioSource;
-    [Tooltip("Single jailor footstep clip. It is triggered by the step phases below.")]
-    [SerializeField] AudioClip jailorFootstepClip;
-    [SerializeField, Range(0f, 1f)] float jailorFootstepVolume = 0.45f;
-    [SerializeField] AudioSource jailorFootstepAudioSource;
+    [Tooltip("If there are several, never the same twice in a row.")]
+    [SerializeField] AudioClip[] footstepClips;
+    [SerializeField, Range(0f, 1f)] float walkStepVolume = 0.45f;
+    [SerializeField, Range(0f, 1f)] float runStepVolume = 0.7f;
+    [Tooltip("Coming down on the far side of a pit.")]
+    [SerializeField] AudioClip landingClip;
+    [SerializeField, Range(0f, 1f)] float landingVolume = 0.9f;
+    [FormerlySerializedAs("jailorFootstepAudioSource")]
+    [SerializeField] AudioSource footstepAudioSource;
+    [Tooltip("Now and then while he patrols or searches, so that he can be heard before he is seen.")]
+    [SerializeField] AudioClip[] idleVoiceClips;
+    [Tooltip("He has found someone.")]
+    [SerializeField] AudioClip[] spottedVoiceClips;
+    [Tooltip("Now and then while he is running someone down.")]
+    [SerializeField] AudioClip[] chaseVoiceClips;
+    [Tooltip("He has someone in his hand.")]
+    [SerializeField] AudioClip[] caughtVoiceClips;
+    [Tooltip("A flashbang has blinded him.")]
+    [SerializeField] AudioClip[] hurtVoiceClips;
+    [SerializeField, Range(0f, 1f)] float idleVoiceVolume = 0.5f;
+    [SerializeField, Range(0f, 1f)] float chaseVoiceVolume = 0.8f;
+    [SerializeField, Range(0f, 1f)] float voiceVolume = 0.9f;
+    [Tooltip("On its own because this line sounds right in the ear of whoever he is holding.")]
+    [SerializeField, Range(0f, 1f)] float caughtVoiceVolume = 0.55f;
+    [Tooltip("Shortest and longest silence before the next idle line. Every other line starts it anew.")]
+    [SerializeField] Vector2 idleVoicePause = new Vector2(15f, 28f);
+    [Tooltip("The same for the chase lines.")]
+    [SerializeField] Vector2 chaseVoicePause = new Vector2(5f, 10f);
+    [Tooltip("He only gives the spotted line again after this many seconds without prey, not every time they come round a corner.")]
+    [SerializeField, Min(0f)] float spottedVoiceCooldown = 12f;
+    [FormerlySerializedAs("jailorLaughAudioSource")]
+    [SerializeField] AudioSource voiceAudioSource;
     [SerializeField] float jailorMinFootstepMoveSpeed = 0.2f;
     [Tooltip("When in each clip (0-1) a foot comes down. Written by JailorModelSetup from the clips themselves.")]
     [SerializeField] float[] walkStepPhases = { 0.13f, 0.63f };
@@ -460,6 +482,12 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     int _lastFootstepAnimStateHash;
     float _lastFootstepAnimNormalizedTime;
     bool _hasFootstepAnimSample;
+    int _lastFootstepClip = -1;
+    readonly int[] _lastVoiceClips = { -1, -1, -1, -1, -1 }; // per JailorVoice
+    float _nextIdleVoiceTime = -1f;
+    float _nextChaseVoiceTime;
+    float _nextSpottedVoiceTime;
+    Coroutine _voiceRoutine;
     Vector3 _positionBeforeCharacterMove;
     float _propStuckAccumulatedTime;
     float _nextPropStuckRecoveryTime;
@@ -492,12 +520,10 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         EnsureEnemyAndJailorLayerSetup();
         ApplyAgentSettings();
         EnsurePatrolPathScratch();
-        AutoAssignJailorAudioInEditor();
     }
 
     void Awake()
     {
-        AutoAssignJailorAudioInEditor();
         CacheReferences();
         EnsureEnemyAndJailorLayerSetup();
         ApplyAgentSettings();
@@ -537,10 +563,6 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         return mask;
     }
 
-    void OnValidate()
-    {
-        AutoAssignJailorAudioInEditor();
-    }
     void EnsurePatrolPathScratch()
     {
         if (_patrolPathScratch == null)
@@ -758,8 +780,8 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             characterController = GetComponent<CharacterController>();
         _networkObject = GetComponent<NetworkObject>();
         _networkJailorAvatar = GetComponent<NetworkJailorAvatar>();
-        ConfigureJailorLaughAudioSource();
-        ConfigureJailorFootstepAudioSource();
+        footstepAudioSource = ConfigureAudioSource(footstepAudioSource, "JailorFootstepAudio", 0f, 1.5f, 25f);
+        voiceAudioSource = ConfigureAudioSource(voiceAudioSource, "JailorLaughAudio", 2.3f, 3f, 35f);
 
         if (animator != null)
         {
@@ -774,33 +796,20 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         }
     }
 
-    void ConfigureJailorLaughAudioSource()
+    AudioSource ConfigureAudioSource(AudioSource source, string childName, float height, float minDistance, float maxDistance)
     {
-        if (jailorLaughAudioSource == null)
-            jailorLaughAudioSource = EnsureNamedChildAudioSource("JailorLaughAudio");
-        if (jailorLaughAudioSource == null)
-            jailorLaughAudioSource = gameObject.AddComponent<AudioSource>();
+        if (source == null)
+            source = EnsureNamedChildAudioSource(childName);
 
-        jailorLaughAudioSource.playOnAwake = false;
-        jailorLaughAudioSource.loop = false;
-        jailorLaughAudioSource.spatialBlend = 1f;
+        source.transform.position = transform.position + Vector3.up * height; // metres: his root is scaled
+        source.playOnAwake = false;
+        source.loop = false;
+        source.spatialBlend = 1f;
         // Unity's Logarithmic law never reaches silence, so he was faintly audible (unmuffled) level-wide.
-        GameAudioManager.ApplyFadingLogRolloff(jailorLaughAudioSource, 2f, 24f);
-        jailorLaughAudioSource.dopplerLevel = 0f;
-        GameAudioManager.RouteSfxSource(jailorLaughAudioSource);
-    }
-
-    void ConfigureJailorFootstepAudioSource()
-    {
-        if (jailorFootstepAudioSource == null)
-            jailorFootstepAudioSource = EnsureNamedChildAudioSource("JailorFootstepAudio");
-
-        jailorFootstepAudioSource.playOnAwake = false;
-        jailorFootstepAudioSource.loop = false;
-        jailorFootstepAudioSource.spatialBlend = 1f;
-        GameAudioManager.ApplyFadingLogRolloff(jailorFootstepAudioSource, 1.5f, 25f); // fades to silence at max
-        jailorFootstepAudioSource.dopplerLevel = 0f;
-        GameAudioManager.RouteSfxSource(jailorFootstepAudioSource);
+        GameAudioManager.ApplyFadingLogRolloff(source, minDistance, maxDistance);
+        source.dopplerLevel = 0f;
+        GameAudioManager.RouteSfxSource(source);
+        return source;
     }
 
     AudioSource EnsureNamedChildAudioSource(string childName)
@@ -822,59 +831,6 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
 
         return source;
     }
-
-    void AutoAssignJailorAudioInEditor()
-    {
-#if UNITY_EDITOR
-        if (jailorLaughAudioSource == null)
-            jailorLaughAudioSource = EnsureNamedChildAudioSource("JailorLaughAudio");
-        if (jailorFootstepAudioSource == null)
-            jailorFootstepAudioSource = EnsureNamedChildAudioSource("JailorFootstepAudio");
-
-        if (jailorLaughClip == null)
-            jailorLaughClip = FindFirstAudioClipByName("Jailor laugh");
-
-        if (jailorFootstepClip == null)
-        {
-            string[] expected =
-            {
-                "JailorFootstep1",
-                "Jailorfootstep2",
-                "Jailorfootstep3",
-                "Jailorfootstep4"
-            };
-
-            for (int i = 0; i < expected.Length; i++)
-            {
-                AudioClip resolved = FindFirstAudioClipByName(expected[i]);
-                if (resolved == null)
-                    continue;
-
-                jailorFootstepClip = resolved;
-                break;
-            }
-        }
-#endif
-    }
-
-#if UNITY_EDITOR
-    static AudioClip FindFirstAudioClipByName(string clipName)
-    {
-        if (string.IsNullOrWhiteSpace(clipName))
-            return null;
-
-        string[] guids = AssetDatabase.FindAssets($"{clipName} t:AudioClip");
-        for (int i = 0; i < guids.Length; i++)
-        {
-            string path = AssetDatabase.GUIDToAssetPath(guids[i]);
-            AudioClip clip = AssetDatabase.LoadAssetAtPath<AudioClip>(path);
-            if (clip != null)
-                return clip;
-        }
-
-        return null;
-    }
-#endif
 
     void CacheAnimatorParameterAvailability()
     {
@@ -1096,6 +1052,8 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
                 case JailorState.Idle:
                 case JailorState.Patrol:
                 case JailorState.Investigating:
+                    if (Time.time >= _nextSpottedVoiceTime)
+                        Say(JailorVoice.Spotted);
                     EnterChase();
                     desiredHorizontal = TryGrabOrChase();
                     break;
@@ -1128,13 +1086,16 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         if (!handlingOffMeshJump)
             ApplyMovement(RunOutOfJump(desiredHorizontal));
 
+        if (_state != JailorState.Patrol && _state != JailorState.Investigating)
+            _nextSpottedVoiceTime = Time.time + spottedVoiceCooldown;
+        UpdateOccasionalVoice();
         HandleJailorFootsteps();
         UpdateAnimatorParameters();
     }
 
     void HandleJailorFootsteps()
     {
-        if (jailorFootstepAudioSource == null || characterController == null || animator == null)
+        if (footstepAudioSource == null || characterController == null || animator == null)
             return;
         // Grabbing is not excluded: his legs keep running through the reach while he closes on the target
         // (the reach is upper-body only), and he stands still once the player is in his hand.
@@ -1181,10 +1142,8 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
 
         _lastFootstepAnimStateHash = stateHash;
         _lastFootstepAnimNormalizedTime = normalizedTime;
-        if (!shouldPlay)
-            return;
-
-        NotifyFootstepSfx();
+        if (shouldPlay)
+            NotifyFootstepSfx(horizontalSpeed > patrolSpeed + 0.5f ? JailorStep.Run : JailorStep.Walk);
     }
 
     /// <summary>Foot-down times of the clip that is actually playing.</summary>
@@ -1226,28 +1185,142 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         return p > prev || p <= curr;
     }
 
-    void NotifyFootstepSfx()
+    /// <summary>How hard a foot comes down. Sent over the network as a byte.</summary>
+    public enum JailorStep : byte { Walk, Run, Landing }
+
+    /// <summary>What he has to say. There is one voice: a new line ends the one before it.</summary>
+    public enum JailorVoice : byte { Idle, Spotted, Caught, Hurt, Chase }
+
+    bool IsPlayingForObservers()
     {
         NetworkManager nm = NetworkManager.Singleton;
-        if (_networkJailorAvatar != null
+        return _networkJailorAvatar != null
             && nm != null
             && nm.IsListening
             && _networkObject != null
-            && _networkObject.IsSpawned)
-        {
-            _networkJailorAvatar.PlayFootstepSfxForObservers();
-            return;
-        }
-
-        PlayFootstepSfxLocal();
+            && _networkObject.IsSpawned;
     }
 
-    public void PlayFootstepSfxLocal()
+    void NotifyFootstepSfx(JailorStep step)
     {
-        if (jailorFootstepAudioSource == null || jailorFootstepClip == null)
+        if (IsPlayingForObservers())
+            _networkJailorAvatar.PlayFootstepSfxForObservers((byte)step);
+        else
+            PlayFootstepSfxLocal((byte)step);
+    }
+
+    public void PlayFootstepSfxLocal(byte step)
+    {
+        if (footstepAudioSource == null)
             return;
 
-        jailorFootstepAudioSource.PlayOneShot(jailorFootstepClip, Mathf.Clamp01(jailorFootstepVolume));
+        AudioClip clip = step == (byte)JailorStep.Landing ? landingClip : null;
+        float volume = clip != null ? landingVolume : step == (byte)JailorStep.Walk ? walkStepVolume : runStepVolume;
+        if (clip == null)
+        {
+            if (footstepClips == null || footstepClips.Length == 0)
+                return;
+            _lastFootstepClip = AnyButLast(_lastFootstepClip, footstepClips.Length);
+            clip = footstepClips[_lastFootstepClip];
+            if (clip == null)
+                return;
+        }
+
+        footstepAudioSource.PlayOneShot(clip, Mathf.Clamp01(volume));
+    }
+
+    static int AnyButLast(int last, int count)
+    {
+        return last < 0 || count < 2 ? Random.Range(0, count) : (last + Random.Range(1, count)) % count;
+    }
+
+    AudioClip[] VoiceClips(JailorVoice line)
+    {
+        switch (line)
+        {
+            case JailorVoice.Spotted: return spottedVoiceClips;
+            case JailorVoice.Caught: return caughtVoiceClips;
+            case JailorVoice.Hurt: return hurtVoiceClips;
+            case JailorVoice.Chase: return chaseVoiceClips;
+            default: return idleVoiceClips;
+        }
+    }
+
+    /// <summary>Server: everyone hears the same line.</summary>
+    void Say(JailorVoice line)
+    {
+        AudioClip[] clips = VoiceClips(line);
+        if (clips == null || clips.Length == 0)
+            return;
+
+        int clip = AnyButLast(_lastVoiceClips[(int)line], clips.Length);
+        _lastVoiceClips[(int)line] = clip;
+        float seconds = clips[clip] != null ? clips[clip].length : 0f;
+        _nextIdleVoiceTime = Time.time + seconds + Random.Range(idleVoicePause.x, Mathf.Max(idleVoicePause.x, idleVoicePause.y));
+        _nextChaseVoiceTime = Time.time + seconds + Random.Range(chaseVoicePause.x, Mathf.Max(chaseVoicePause.x, chaseVoicePause.y));
+        if (IsPlayingForObservers())
+            _networkJailorAvatar.PlayVoiceSfxForObservers((byte)line, (byte)clip);
+        else
+            PlayVoiceSfxLocal((byte)line, (byte)clip);
+    }
+
+    public void PlayVoiceSfxLocal(byte line, byte clip)
+    {
+        AudioClip[] clips = VoiceClips((JailorVoice)line);
+        if (voiceAudioSource == null || clips == null || clip >= clips.Length || clips[clip] == null)
+            return;
+
+        if (_voiceRoutine != null)
+            StopCoroutine(_voiceRoutine);
+        _voiceRoutine = StartCoroutine(Speak(clips[clip], VoiceVolume((JailorVoice)line)));
+    }
+
+    float VoiceVolume(JailorVoice line)
+    {
+        switch (line)
+        {
+            case JailorVoice.Idle: return idleVoiceVolume;
+            case JailorVoice.Caught: return caughtVoiceVolume;
+            case JailorVoice.Chase: return chaseVoiceVolume;
+            default: return voiceVolume;
+        }
+    }
+
+    /// <summary>Lets go of an unfinished line quickly rather than chopping it, which clicks. Runs on clients too, where this component is disabled.</summary>
+    IEnumerator Speak(AudioClip clip, float volume)
+    {
+        const float fadeSeconds = 0.12f;
+        float from = voiceAudioSource.volume;
+        for (float t = 0f; voiceAudioSource.isPlaying && t < fadeSeconds; t += Time.deltaTime)
+        {
+            voiceAudioSource.volume = from * (1f - t / fadeSeconds);
+            yield return null;
+        }
+
+        voiceAudioSource.Stop();
+        voiceAudioSource.clip = clip;
+        voiceAudioSource.volume = volume;
+        voiceAudioSource.Play();
+        _voiceRoutine = null;
+    }
+
+    /// <summary>Now and then a growl, more often in a chase. Quiet while he grabs and carries, and for a while after.</summary>
+    void UpdateOccasionalVoice()
+    {
+        if (_networkObject == null)
+            return; // the one walking about behind the menu
+
+        bool searching = (_state == JailorState.Patrol || _state == JailorState.Investigating)
+            && Time.time >= _nextSpottedVoiceTime;
+        if (_nextIdleVoiceTime < 0f || !searching)
+            _nextIdleVoiceTime = Mathf.Max(_nextIdleVoiceTime, Time.time + idleVoicePause.x * 0.5f);
+        else if (Time.time >= _nextIdleVoiceTime)
+            Say(JailorVoice.Idle);
+
+        if (_state != JailorState.Chase)
+            _nextChaseVoiceTime = Mathf.Max(_nextChaseVoiceTime, Time.time + chaseVoicePause.x * 0.5f);
+        else if (Time.time >= _nextChaseVoiceTime)
+            Say(JailorVoice.Chase);
     }
 
     /// <summary>Clears scripted NavMesh link traversal (e.g. after an external warp from <see cref="PitKillZone"/>).</summary>
@@ -1787,7 +1860,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         _jumpLandingDirection.y = 0f;
         _jumpLandingDirection.Normalize();
         _jumpLandingRunUntil = Time.time + jumpLandingRunSeconds;
-        NotifyFootstepSfx();
+        NotifyFootstepSfx(JailorStep.Landing);
 
         _nextOffMeshJumpAllowedTime = Time.time + Mathf.Max(0f, offMeshJumpCooldown);
     }
@@ -2372,7 +2445,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
 
             ApplyDesiredLossyScale(pt, preservedLossyScale);
             _grabAttachCompleted = true;
-            NotifyPickupLaughSfx();
+            Say(JailorVoice.Caught);
             TrySpawnJailorKeyOnPlayerPickup();
 
             return;
@@ -2387,7 +2460,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             pt.localRotation = localRot;
             ApplyDesiredLossyScale(pt, preservedLossyScale);
             _grabAttachCompleted = true;
-            NotifyPickupLaughSfx();
+            Say(JailorVoice.Caught);
             TrySpawnJailorKeyOnPlayerPickup();
 
             if (_carriedAvatar != null)
@@ -2419,30 +2492,6 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
 
         if (inNetSession && go.TryGetComponent(out NetworkObject no))
             no.Spawn();
-    }
-
-    void NotifyPickupLaughSfx()
-    {
-        NetworkManager nm = NetworkManager.Singleton;
-        if (_networkJailorAvatar != null
-            && nm != null
-            && nm.IsListening
-            && _networkObject != null
-            && _networkObject.IsSpawned)
-        {
-            _networkJailorAvatar.PlayPickupLaughSfxForObservers();
-            return;
-        }
-
-        PlayPickupLaughSfxLocal();
-    }
-
-    public void PlayPickupLaughSfxLocal()
-    {
-        if (jailorLaughClip == null || jailorLaughAudioSource == null)
-            return;
-
-        jailorLaughAudioSource.PlayOneShot(jailorLaughClip, Mathf.Clamp01(jailorLaughVolume));
     }
 
     void EnterCarrying()
@@ -3245,6 +3294,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         ClearTarget();
         _hasInvestigationPoint = false;
         _suppressChaseUntil = Mathf.Max(_suppressChaseUntil, Time.time + seconds);
+        Say(JailorVoice.Hurt);
         EnterPatrol();
     }
 

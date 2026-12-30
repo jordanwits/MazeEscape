@@ -84,7 +84,7 @@ public static class JailorModelSetup
     }
 
     // ---------------------------------------------------------------- textures and materials
-    static Texture2D ImportTexture(string material, string map, bool colour, bool normal, bool keepAlpha)
+    static Texture2D ImportTexture(string material, string map, bool colour, bool normal, bool keepAlpha, TextureImporterFormat format)
     {
         string path = TextureFolder + material + "_" + map + ".png";
         if (AssetImporter.GetAtPath(path) is not TextureImporter importer)
@@ -98,6 +98,13 @@ public static class JailorModelSetup
         importer.textureCompression = TextureImporterCompression.Compressed;
         importer.wrapMode = TextureWrapMode.Clamp;
         importer.anisoLevel = 2;
+        // Unity's default (BC1/BC3) breaks the soft colours of his face into blocks. BC7 and BC5 do not.
+        TextureImporterPlatformSettings standalone = importer.GetPlatformTextureSettings("Standalone");
+        standalone.overridden = true;
+        standalone.maxTextureSize = 2048;
+        standalone.format = format;
+        standalone.compressionQuality = (int)TextureCompressionQuality.Best;
+        importer.SetPlatformTextureSettings(standalone);
         importer.SaveAndReimport();
         return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
     }
@@ -121,10 +128,11 @@ public static class JailorModelSetup
             }
             material.shader = shader;
 
-            Texture2D normal = ImportTexture(name, "Normal", false, true, false);
-            Texture2D metallic = ImportTexture(name, "MetallicSmoothness", false, false, true);
-            Texture2D occlusion = ImportTexture(name, "Occlusion", false, false, false);
-            material.SetTexture("_BaseMap", ImportTexture(name, "BaseColor", true, false, false));
+            Texture2D normal = ImportTexture(name, "Normal", false, true, false, TextureImporterFormat.BC5);
+            // Metal in red, occlusion in green, smoothness in alpha: URP Lit reads exactly those, so one texture serves both slots.
+            Texture2D metallic = ImportTexture(name, "MetallicSmoothness", false, false, true, TextureImporterFormat.BC7);
+            Texture2D occlusion = metallic;
+            material.SetTexture("_BaseMap", ImportTexture(name, "BaseColor", true, false, false, TextureImporterFormat.BC7));
             material.SetColor("_BaseColor", Color.white);
             material.SetTexture("_BumpMap", normal);
             material.SetFloat("_BumpScale", 1f);
@@ -180,6 +188,8 @@ public static class JailorModelSetup
         importer.importBlendShapes = false;
         importer.meshCompression = ModelImporterMeshCompression.Off;
         importer.isReadable = false;
+        // Fewer triangles the smaller he is on screen; he is full detail up close.
+        importer.generateMeshLods = true;
         importer.weldVertices = true;
         importer.indexFormat = ModelImporterIndexFormat.Auto;
         importer.skinWeights = ModelImporterSkinWeights.Standard;
@@ -203,7 +213,8 @@ public static class JailorModelSetup
             importer.importAnimation = true;
             importer.materialImportMode = ModelImporterMaterialImportMode.None;
             importer.resampleCurves = true;
-            importer.animationCompression = ModelImporterAnimationCompression.KeyframeReduction;
+            // The robe moves in every frame. Optimal stores such channels as plain samples, a third of the size of keys.
+            importer.animationCompression = ModelImporterAnimationCompression.Optimal;
             importer.animationRotationError = 0.05f; // planted feet show every millimetre
             importer.animationPositionError = 0.05f;
             importer.animationScaleError = 0.5f;

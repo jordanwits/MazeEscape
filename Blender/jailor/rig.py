@@ -41,6 +41,20 @@ def textured(tex):
 def build(G, mats):
     arm = armature(G); ob, W = mesh(G, mats); weights(ob, W, [b["name"] for b in G["bones"]]); m = ob.modifiers.new("Armature", "ARMATURE"); m.object = arm; ob.parent = arm; bpy.context.view_layer.update(); return arm, ob
 
+def still_channels():
+    """The FBX exporter works every channel out again from 32-bit matrices, so a bone that never moves against its parent gets a slightly different place in every frame,
+    and Unity keeps a key for each. Channels that move less than anyone could see are written as exactly still: two keys instead of hundreds."""
+    from io_scene_fbx.fbx_utils import AnimationCurveNodeWrapper as A
+    made = A.set_keyframes; seen = {}
+    def set_keyframes(self, times, values):
+        made(self, times, values); V, W = self._frame_values_array, self._frame_write_mask_array; kind = self.fbx_gname[0]; e = STILL[kind]; q = seen.setdefault(kind, [0, 0, 0.0, 1e9])
+        for v, w in zip(V, W):
+            r = float(np.ptp(v)); q[0] += 1
+            if r < e: v[:] = 1.0 if kind == "S" else np.median(v); w[1:-1] = False; q[1] += 1; q[2] = max(q[2], r)
+            else: q[3] = min(q[3], r)
+    A.set_keyframes = set_keyframes; return seen
+
+STILL = dict(T=2e-3, R=2e-3, S=1e-3)          # range over the whole clip, in the file's units: cm, degrees
 FBX = dict(use_selection=True, apply_scale_options="FBX_SCALE_ALL", axis_up="Y", axis_forward="-Z", bake_space_transform=True, add_leaf_bones=False, use_armature_deform_only=True, mesh_smooth_type="OFF", use_tspace=False, path_mode="AUTO")
 if __name__ == "__main__":
     bpy.ops.wm.read_factory_settings(use_empty=True); G = pickle.load(open(HERE + "/cache/game.pkl", "rb"))
@@ -53,7 +67,7 @@ if __name__ == "__main__":
         blend, out, tex = argv[1:4]; plain = "plain" in argv; sc = bpy.context.scene; arm, ob = build(G, {m: bpy.data.materials.new("%s_%s" % (NAME, m.capitalize())) for m in MATS} if plain else textured(tex)); sc.unit_settings.system = "METRIC"; sc.render.fps = 30; os.makedirs(out, exist_ok=True); vl = bpy.context.view_layer
         def pick(*o): [q.select_set(q in o) for q in vl.objects]; vl.objects.active = arm
         pick(arm, ob); bpy.ops.export_scene.fbx(filepath=out + "/Jailor.fbx", object_types={"ARMATURE", "MESH"}, bake_anim=False, **FBX)
-        controls.handles(arm, K); controls.wire(arm, K); E = np.load(HERE + "/cache/export.npz"); I = json.load(open(HERE + "/cache/export.json")); assert list(E["names"]) == [b["name"] for b in G["bones"]], "game.pkl and export.npz have different bones: run game.py again"; worst = {}
+        still = still_channels(); controls.handles(arm, K); controls.wire(arm, K); E = np.load(HERE + "/cache/export.npz"); I = json.load(open(HERE + "/cache/export.json")); assert list(E["names"]) == [b["name"] for b in G["bones"]], "game.pkl and export.npz have different bones: run game.py again"; worst = {}
         for n, inf in I.items():
             M, H = E[n + "_M"], E[n + "_H"]; ac = controls.action(arm, n, M, H, E["names"], E["parent"], E["heads"], K, inf["loop"], None); sc.frame_start, sc.frame_end = 0, len(M) - 1; w = [0, 0, ""]
             for f in sorted({0, len(M) // 3, len(M) // 2, len(M) - 1}):          # what the rig makes of the clip must be what was animated, twist bones included
@@ -63,4 +77,4 @@ if __name__ == "__main__":
                     if a > w[1]: w[1] = a; w[2] = b
             worst[n] = "%.2f mm %.2f deg %s" % tuple(w); pick(arm); bpy.ops.export_scene.fbx(filepath=out + "/Jailor@%s.fbx" % n, object_types={"ARMATURE"}, bake_anim=True, bake_anim_use_all_bones=True, bake_anim_use_nla_strips=False, bake_anim_use_all_actions=False, bake_anim_force_startend_keying=True, bake_anim_simplify_factor=0.0, **FBX)
         bad = {n: v for n, v in worst.items() if float(v.split()[0]) > 2 or float(v.split()[2]) > (9 if "Twist" in v else 2)}; assert not bad, "the rig does not play what was animated: %s" % bad
-        print("CLIP CHECK", json.dumps(worst)); arm.animation_data.action = bpy.data.actions["Jailor_Idle"]; sc.frame_start, sc.frame_end = 0, I["Idle"]["frames"] - 1; sc.frame_set(0); pick(arm); bpy.context.preferences.filepaths.save_version = 0; os.makedirs(os.path.dirname(blend), exist_ok=True); bpy.ops.wm.save_as_mainfile(filepath=blend, compress=True, relative_remap=True); print("SAVED", len(ob.data.vertices), "vertices", len(ob.data.polygons), "triangles", len([b for b in arm.data.bones if b.use_deform]), "bones", len(ob.vertex_groups), "groups")
+        print("CLIP CHECK", json.dumps(worst)); print("STILL channels: all, still, widest still, narrowest moving", json.dumps(still)); arm.animation_data.action = bpy.data.actions["Jailor_Idle"]; sc.frame_start, sc.frame_end = 0, I["Idle"]["frames"] - 1; sc.frame_set(0); pick(arm); bpy.context.preferences.filepaths.save_version = 0; os.makedirs(os.path.dirname(blend), exist_ok=True); bpy.ops.wm.save_as_mainfile(filepath=blend, compress=True, relative_remap=True); print("SAVED", len(ob.data.vertices), "vertices", len(ob.data.polygons), "triangles", len([b for b in arm.data.bones if b.use_deform]), "bones", len(ob.vertex_groups), "groups")

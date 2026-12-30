@@ -85,24 +85,21 @@ public class NetworkJailorAvatar : NetworkBehaviour
         return true;
     }
 
-    public void PlayPickupLaughSfxForObservers()
+    /// <summary>Server: one of his lines, to everyone. They are rare, and distance fades them out on each client.</summary>
+    public void PlayVoiceSfxForObservers(byte line, byte clip)
     {
-        if (!IsServer)
-            return;
-
-        PlayPickupLaughSfxClientRpc();
+        if (IsServer)
+            PlayVoiceSfxClientRpc(line, clip);
     }
 
     [ClientRpc]
-    void PlayPickupLaughSfxClientRpc()
+    void PlayVoiceSfxClientRpc(byte line, byte clip)
     {
-        if (jailorAI == null)
-            return;
-
-        jailorAI.PlayPickupLaughSfxLocal();
+        if (jailorAI != null)
+            jailorAI.PlayVoiceSfxLocal(line, clip);
     }
 
-    public void PlayFootstepSfxForObservers()
+    public void PlayFootstepSfxForObservers(byte step)
     {
         if (!IsServer)
             return;
@@ -110,7 +107,7 @@ public class NetworkJailorAvatar : NetworkBehaviour
         NetworkManager nm = NetworkManager.Singleton;
         if (nm == null || !nm.IsListening)
         {
-            PlayFootstepSfxClientRpc();
+            PlayFootstepSfxClientRpc(step);
             return;
         }
 
@@ -131,18 +128,18 @@ public class NetworkJailorAvatar : NetworkBehaviour
         if (s_FootstepObserverClientIds.Count == 0)
             return;
 
-        PlayFootstepSfxClientRpc(new ClientRpcParams
+        PlayFootstepSfxClientRpc(step, new ClientRpcParams
         {
             Send = new ClientRpcSendParams { TargetClientIds = s_FootstepObserverClientIds.ToArray() }
         });
     }
 
     [ClientRpc]
-    void PlayFootstepSfxClientRpc(ClientRpcParams clientRpcParams = default)
+    void PlayFootstepSfxClientRpc(byte step, ClientRpcParams clientRpcParams = default)
     {
         if (jailorAI == null)
             return;
 
-        jailorAI.PlayFootstepSfxLocal();
+        jailorAI.PlayFootstepSfxLocal(step);
     }
 }

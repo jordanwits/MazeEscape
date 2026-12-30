@@ -73,3 +73,4 @@ director's "best fix" for the mirrored attention pose. Feet stay on STAND_XY and
 - `settle.py` sinks skin that would come through the cloth in any clip. It changes the mesh, so tangents and bake come after it.
 - Skin and leg wraps under a shackle must follow the bone the shackle follows (`under_iron` in game.py), and cloth on the shoulder needs the same Arm / ArmTwist split as the skin (`twist_arm`), or one cuts through the other.
 - The share of the hand's turn that ForeArmTwist takes stands in two places: `rigbones.py` and `controls.py` (.65).
+- `rig.py` writes channels that never move as exactly still (`still_channels`). Without that, rounding gives each of them a key per frame in Unity.

@@ -88,7 +88,7 @@ public class NetworkSkeletonAvatar : NetworkBehaviour
 
     /// <summary>
     /// Throw / bash cues. <see cref="SkeletonAI"/> runs both routines server-only, so playing them there left
-    /// clients hearing a silent wind-up. Mirrors <see cref="NetworkJailorAvatar.PlayPickupLaughSfxForObservers"/>:
+    /// clients hearing a silent wind-up. Mirrors <see cref="NetworkJailorAvatar.PlayVoiceSfxForObservers"/>:
     /// the RPC goes to EVERYONE and the server does not also play its own local copy, which is what keeps the
     /// listen-server host from hearing it twice.
     /// </summary>
