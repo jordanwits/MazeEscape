@@ -8,13 +8,16 @@ import kit
 def adjacency(t, n):
     e = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]); A = sp.csr_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (n, n)); A = A + A.T; b = A.copy(); b.data = (b.data == 1).astype(float); b.eliminate_zeros(); A.data[:] = 1; return A, b      # all neighbours, neighbours along open edges
 
-def heal(co, t, uv, wid, ptri, it=12, hi=1.32, lo=.70, hold=()):
-    """relax the few places where the cloth was dragged out of shape by a snag"""
+def heal(co, t, uv, wid, ptri, it=12, hi=1.32, lo=.70, hold=(), slide=False):
+    """relax the few places where the cloth was dragged out of shape by a snag. slide: the points move only within the cloth, so a tight fold keeps its shape"""
     a = np.linalg.norm(co[t[:, [1, 2, 0]]] - co[t], axis=2); b = np.linalg.norm(uv[ptri[:, [1, 2, 0]]] - uv[ptri], axis=2); s = a / np.maximum(b, 1e-9); bad = (s > hi).any(1) | (s < lo).any(1); n = len(co); m = np.zeros(n); m[t[bad].ravel()] = 1; A, B = adjacency(t, n); D = sp.diags(1 / np.maximum(np.asarray(A.sum(1)).ravel(), 1)) @ A
     for _ in range(2): m = np.maximum(m, (D @ m) * 1.2).clip(0, 1)
     m[np.asarray(hold, int)] = 0          # sewn to something else, so it stays where it is
     edge = np.asarray(B.sum(1)).ravel() > 0; E = sp.diags(1 / np.maximum(np.asarray(B.sum(1)).ravel(), 1)) @ B; x = co.copy()
-    for _ in range(it): y = np.where(edge[:, None], E @ x, D @ x); x += .5 * m[:, None] * (y - x)
+    for _ in range(it):
+        y = np.where(edge[:, None], E @ x, D @ x) - x
+        if slide: v = kit.vertex_normals(x, t); y -= (y * v).sum(1)[:, None] * v
+        x += .5 * m[:, None] * y
     return x, int(bad.sum())
 
 def loop(co, t, uv, wid, ptri, pid):
@@ -27,7 +30,7 @@ class Surf:
     def __init__(self, name, fix=True):
         q = np.load(HERE + "/cache/%s.npz" % name); self.q = q; self.co, self.t, self.uv, self.ptri, self.pid, self.wid = (q[k] for k in ("co", "tris", "uv", "ptri", "pid", "wid")); self.names = [str(n) for n in q["names"]]
         if name == "collar": self.t, self.ptri = self.t[:, [0, 2, 1]], self.ptri[:, [0, 2, 1]]          # cut wrong side up: the face that shows is the one lying outside when it is folded over
-        if fix: self.co, self.bad = heal(self.co, self.t, self.uv, self.wid, self.ptri, hold=np.concatenate([self.wid[q[k]] for k in q.files if k.startswith("edge|hood") and k.endswith("|neck")]) if name == "hood" else ())
+        if fix: self.co, self.bad = heal(self.co, self.t, self.uv, self.wid, self.ptri, hold=np.concatenate([self.wid[q[k]] for k in q.files if k.startswith("edge|hood") and k.endswith("|neck")]) if name == "hood" else (), slide=name == "hood")
         self.prep()
     def prep(self):
         self.n = kit.vertex_normals(self.co, self.t); self.B = {}; d = self.co[self.t]; p = self.uv[self.ptri]; e = np.stack([p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]], 2); J = np.stack([d[:, 1] - d[:, 0], d[:, 2] - d[:, 0]], 2) @ np.linalg.inv(e); ar = np.abs(np.linalg.det(e)) / 2; n = len(self.uv); w = np.bincount(self.ptri.ravel(), np.repeat(ar, 3), n); self.J = np.stack([np.bincount(self.ptri.ravel(), np.repeat(ar * J[:, i, k], 3), n) / w for i in range(3) for k in range(2)], 1).reshape(-1, 3, 2)         # dP/du, dP/dv at every pattern vertex
@@ -56,13 +59,13 @@ def turned(x, t, it):
     for k in range(3): np.add.at(v, t[:, k], fn)
     for _ in range(it): v = .5 * v + .5 * (L @ v)
     m = v[t].mean(1); return (fn * m).sum(1) < -.05 * np.linalg.norm(fn, axis=1) * np.linalg.norm(m, axis=1), L
-def untangle(x, t, it=30, rounds=40, tag=None):
+def untangle(x, t, it=30, rounds=40, tag=None, hold=()):
     """a fold drawn too tight for its mesh doubles back through itself; those few corners are eased until every triangle faces out again"""
     x = x.copy(); x0 = x.copy(); first = None
     for r in range(rounds):
         b, L = turned(x, t, it); first = b.sum() if first is None else first
         if not b.any(): break
-        w = np.zeros(len(x)); w[t[b].ravel()] = 1; w = np.maximum(w, .5 * (L @ w > 0)); x += (.6 * w)[:, None] * (L @ x - x)
+        w = np.zeros(len(x)); w[t[b].ravel()] = 1; w = np.maximum(w, .5 * (L @ w > 0)); w[np.asarray(hold, int)] = 0; x += (.6 * w)[:, None] * (L @ x - x)
     if tag: print("  %s: %d triangles were turned over, %d are left, moved up to %.1f mm" % (tag, first, b.sum(), 1e3 * np.linalg.norm(x - x0, axis=1).max()), flush=True)
     return x
 def sculpted(name, src, k, res):

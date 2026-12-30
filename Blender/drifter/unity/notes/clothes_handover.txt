@@ -1,0 +1,267 @@
+summary: The clothes now follow the body in every pose, and all high and medium faults of this part are fixed or clearly better. Some low ones remain and are listed below. The mesh, tangents and cloth textures (2048 and 1024) were rebuilt in one complete run from the final code. The textures are in move/s/tex2k and move/s/tex1k.
+
+- **Raised right arm:** the black crescent and the slit in the armpit are gone. The chest pocket is turned by about 18-20 degrees instead of 35-40, and the jacket front hangs straight instead of being thrown out in an S. Two causes were found. The deep fold of the hanging sleeve was painted into the normal map, and the shape normals had been fitted against the wrong resting normals.
+- **Crouch walk and swing:** the ribbed hoodie band runs unbroken over the thigh, and the jacket corner lies outside the leg.
+- **Other poses:** the wedge under the arm in the follow-through is gone, and so are the ring folds on the right thigh in the swing. Hem and pocket stay nearly straight in idle, walk and run.
+- **Found and fixed at the end:** jacket and hoodie came up through the hood when an arm was raised, one could look in over the top edge of the jeans at the crotch in the crouch walk, and there was a black nick at the left hip.
+- **Still visible close up:** small painted nicks along the right armhole seam in the swing, a 2-3 cm dark nick at the lower corner of the left pocket in the crouch walk, and a small notch on top of the shoulder in the swing.
+
+There are 19 correction shapes instead of the wished 12, and the clothes step takes about 5 minutes instead of 2. The work took about 3 hours 25 minutes instead of 2 hours. Nothing was tried in Unity.
+faults: 
+  -
+    id: top/new-1
+    state: fixed
+    how: Black crescent and slit in the right armpit are gone. bake.py eased() removes the broad hanging folds from the normal map where the cloth opens, and facing()/lay_down() fit the shape normals to the normals the mesh really has. Left over: a few small painted nicks along the armhole seam, visible close up.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/near_armpit.png
+  -
+    id: whole/new-2
+    state: fixed
+    how: Same fault as top/new-1. The slit in the crouch walk is gone too (sneak4_top.png).
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/swing_top.png
+  -
+    id: top/new-2
+    state: fixed
+    how: The ribbed band is visible all along over the raised right thigh, and the jacket corner lies outside the leg. Hems hang from the hips (loose), the band is lifted over the thigh, and the denim beneath gives way (give_way).
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/sneak4_low.png
+  -
+    id: whole/new-1
+    state: fixed
+    how: Same as top/new-2. In the swing the thigh no longer bites into the band (swing_low.png).
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/sneak4_low.png
+  -
+    id: legs/new-4
+    state: fixed
+    how: The denim dome over the band in the swing is gone. The band has a clean lower edge in stand, idle, walk and swing.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/swing_low.png
+  -
+    id: top/body-7
+    state: better
+    how: Chest pocket turned about 18-20 degrees instead of 35-40, front smooth, no pit. New shape Fit_ArmHigh and calmer jacket fitting. A small notch on top of the shoulder remains.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/swing_top.png
+  -
+    id: checker: swing, right front thrown out in an S (high)
+    state: fixed
+    how: The front edge now hangs in an almost straight line. The jacket's shapes are priced higher so that two of them cannot grow against each other.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/swing_top.png
+  -
+    id: checker: swing, ball and step on the shoulder (medium)
+    state: better
+    how: The ball is gone and the line from sleeve to shoulder is flat. The small notch of top/body-7 is what remains.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/near_armpit.png
+  -
+    id: checker: crouch walk, boxy bag at the left front (medium)
+    state: fixed
+    how: The left front runs smoothly over the thigh. The hem in front is smoothed where the thigh pushes it up.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/sneak4_top.png
+  -
+    id: whole/new-16
+    state: fixed
+    how: The wing under the right arm in the follow-through is gone. The side runs into the armpit in soft folds, with one small dark crease spot left.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/swing2.png
+  -
+    id: top/new-15
+    state: better
+    how: The lump in the follow-through is gone (swing2.png). The tip of the bent right elbow in the crouch walk is rounder but still has a small corner.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/sneak4_top.png
+  -
+    id: legs/new-9
+    state: fixed
+    how: The nested arcs on the right thigh in the swing are gone. New shape Fit_ThighBack with flat() pulls the slack out, and the painted folds there are eased by 60 percent. Faint soft folds remain.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/swing_low.png
+  -
+    id: legs/missed-1
+    state: better
+    how: limbs()/folded() keep thigh and calf apart. The bent knee has a clearer front and folds in its hollow (crouch from the side and behind). It is still rounder than a real kneecap.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/crouch.png
+  -
+    id: whole/missed-2
+    state: better
+    how: The hard cut line between forearm and upper sleeve in the crouch walk is gone and the elbow bends smoothly. There are few thick folds.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/sneak4_top.png
+  -
+    id: top/body-1,clothes-7
+    state: fixed
+    how: In the crouch the whole left pocket, the hem and the jacket corner lie on top of the thigh.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/crouch.png
+  -
+    id: legs/new-3
+    state: fixed
+    how: Same as top/body-1: the thigh no longer comes through the jacket front. check_poke still counts 13 cm2 of jeans over jacket at the hem edge on the knee side, which is not visible in the pictures.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/crouch.png
+  -
+    id: top/new-3
+    state: fixed
+    how: No hoodie chip on the right shoulder in the swing.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/near_armpit.png
+  -
+    id: whole/new-3
+    state: fixed
+    how: Same as top/new-3. Two tiny dark specks beside the collar in the old picture are gone too.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/near_armpit.png
+  -
+    id: top/new-4
+    state: better
+    how: Left hem and pocket bottom are nearly straight in idle, walk and run. A slight slope towards the rear corner remains.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/idle.png
+  -
+    id: whole/new-5
+    state: better
+    how: Same as top/new-4. For the run see run.png, for the walk others_now.png.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/idle.png
+  -
+    id: top/new-5
+    state: fixed
+    how: No denim patch in the ribs when he stands. The ribs run through.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/others_now.png
+  -
+    id: whole/new-4
+    state: fixed
+    how: The lower edge of the band is clean under the left front in idle, walk and run.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/idle.png
+  -
+    id: whole/new-9
+    state: not fixed
+    how: Low, after the second reviewer. The jacket hangs better, but back and flank are still mostly smooth, without pull folds in crouch and swing. Fine folds would need more shapes.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/crouch.png
+  -
+    id: legs/body-3,clothes-5
+    state: better
+    how: The black hole at the outer corner of the bent knee in the run has shrunk to a hair-thin mark that only shows close up.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/near_knees.png
+  -
+    id: legs/body-4
+    state: better
+    how: The hollow of the knee now shows pressed folds in the crouch. In the crouch walk from behind the calf still ends in a clean rounded edge (near_ankle_sneak.png).
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/near_ankle.png
+  -
+    id: legs/body-8
+    state: not fixed
+    how: Low. The raised thigh in the run has soft folds as before, but no new creases fan out of the groin.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/run.png
+  -
+    id: legs/new-10
+    state: not fixed
+    how: Low. The kink and step above the trouser hem at the ankle in the crouch are unchanged. Not worked on.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/near_ankle.png
+  -
+    id: legs/new-11
+    state: fixed
+    how: Black nick at the left hip above the back pocket in the crouch walk: single faces of denim were turned over. New function opened() evens the bent cloth there. Back faces seen from his left: 48 mm2 to 0 in sneak, 116 mm2 to 0 in sneak2.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/near_hip.png
+  -
+    id: checker: tiny floating thread clump at the left hip
+    state: fixed
+    how: The loose threads that floated on the denim now sit on the jacket hem.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/near_hip.png
+  -
+    id: own finding: jacket and hoodie came through the hood when an arm was raised
+    state: fixed
+    how: My own shapes caused it: jacket over hood rose to 200 cm2 over all poses. zones() now keeps the shoulders calm within about 6 cm of the hood, and it is back to nothing the check lists. Shown here in the swing and the crouch walk.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/sneak.png
+  -
+    id: own finding: opening over the top edge of the jeans at the crotch in the crouch walk
+    state: fixed
+    how: The jeans ended under the band, and with the band hanging free one could look in. TOPF in game.py was raised so that the front of the jeans reaches higher.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/near_crotch.png
+  -
+    id: own finding: dark nick at the lower corner of the left jacket pocket in the crouch walk
+    state: better
+    how: A long slit in the hem has become a jagged dark nick of 2-3 cm at the front lower corner of the pocket (sneak, sneak2, side). Seen from straight in front and close.
+    picture: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof/near_crotch.png
+changed: 
+  -
+    file: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/Blender/drifter/drape_fix.py
+    what: NEW file, runs after game.py. Drapes jeans, hoodie and jacket in 22 moments, fits 19 shapes, lays them on the mesh and writes cache/drive.json. Functions: rules, Rig, mats, lbs, bent, limbs, folded, under, lifted, Sheet, welded, Shut, around, drape, begin, moment, setup, drape_all, zones, solve, evened, pairs, sharp, flat, fitted, give_way, facing, ease, about, Hold, beneath, lay_down, pieces, apart, tucked, below, unseen, opened, main
+  -
+    file: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/Blender/drifter/drive.py
+    what: NEW file: weights_of(), shaped(), SAYS (the rule that turns bone rotation into shape weight)
+  -
+    file: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/Blender/drifter/check_fit.py
+    what: NEW file: checks that the shapes, their normals and the bent clothes in .fbx and .blend match the build
+  -
+    file: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/Blender/drifter/quick.py
+    what: NEW file: quick viewer (tex, shot, sheet), only for looking
+  -
+    file: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/Blender/drifter/game.py
+    what: TOPF .155 -> .23 (front of the jeans reaches higher; changes the packing of the cloth atlas), new loose(), new FITS = 0, loose(...) used in hoodie_weights and jacket_weights, new entry under=... in the G = dict(...) line
+  -
+    file: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/Blender/drifter/bake.py
+    what: new eased(), one call added at the start of the nearest(ch, P, N, A) line in bake_cloth
+  -
+    file: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/Blender/drifter/poses.py
+    what: import drive; new turned() and world(); skin() applies the shapes and accepts in-between poses such as stand:crouch:.25
+  -
+    file: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/Blender/drifter/moves.py
+    what: import drive; posed() applies the shapes
+  -
+    file: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/Blender/drifter/rig.py
+    what: meshes() writes the shape keys; new fit_normals(); save() wraps the FBX export with it
+  -
+    file: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/Blender/drifter/check_poke.py
+    what: six in-between poses added to ALL; grouping of the spots by connected_components (faster, same meaning, not weaker)
+  -
+    file: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/Blender/drifter/all.sh
+    what: drape_fix.py step after game.py, check_fit.py step at the end, comment line
+  -
+    file: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/Blender/drifter/cache/again.sh
+    what: drape_fix.py step after game.py
+  -
+    file: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/Blender/drifter/cache/quick.sh
+    what: NEW file: small rebuild for looks in between; holds paths of my scratch folder, not needed in the merge
+  -
+    file: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/Blender/drifter/cache/drive.json
+    what: generated by drape_fix.py: the 19 rules and numbers for the game, with a plain description first (also generated: cache/drape_moves.pkl, cache/drape_shapes.pkl, cache/game.pkl)
+  -
+    file: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/Blender/drifter/renders/5_poses.png
+    what: rendered again from the final build with 2048 textures
+run_after_merge: In the merged Blender/drifter folder, all steps in this order (no sculpt data has to be changed):
+1. python game.py
+2. python drape_fix.py   (always straight after a fresh game.py; about 5 minutes; it refuses a mesh that already has its shapes)
+3. /h/blender/blender.exe --background --factory-startup --threads 2 --python rig.py -- tangents
+4. bash textures.sh 4096 <texture folder>   (the cloth must be baked again after drape_fix.py; skin only if another helper changed it)
+5. /h/blender/blender.exe --background --factory-startup --threads 2 --python rig.py -- save <Drifter.blend> <Drifter.fbx> <texture folder>
+6. the same Blender call with --python check_export.py -- <fbx> <blend>, then with --python check_fit.py -- <fbx> <blend>
+Steps 1 to 6 are what all.sh does: bash all.sh
+7. python check_poke.py ; python check_folds.py
+8. DRIFTER_TEX=<texture folder> python present.py pose
+measured: "Before" is the state I took over unless noted.
+- check_poke, all poses: 2051 cm2 (untouched original, figure from the first builder) -> 1292 -> 1276. Crouch walk 51 -> 43, sneak2 66 -> 53, swing 69 -> 58, swing2 41 -> 23, side2 55 -> 44. Worse: crouch 34 -> 42, walk 34 -> 41, run4 96 -> 114 (the hand touching the jacket).
+- By pair, all poses, for the build just before the last two small changes: jeans through hoodie 70 -> 32 cm2, lining through jacket 119 -> 98, jeans over jacket 0 -> 15, hoodie over hood 99 -> 121, left hand in jacket 35 -> 64.
+- check_folds: jacket crouched 164 -> 88 cm2. Worse: jacket upright 165 -> 268 (112 of it in the reach pose, was 11), hoodie crouched 13 -> 184 (the band folds over the thigh), hoodie points outside the jacket crouched 6 -> 42, upright 60 -> 53.
+- Cloth lit from the wrong side at a corner: swing 98 -> 39 cm2, swing2 164 -> 93, walk 81 -> 67. Worse: sneak 74 -> 141, side 109 -> 133, crouch 124 -> 138, sneak4 92 -> 107, idle 52 -> 69, mostly the folded hoodie band.
+- Jacket distance to the draped cloth, bones alone -> with shapes: sneak 60 -> 26 mm, sneak4 57 -> 24, crouch 35 -> 27, swing 44 -> 36, swing2 48 -> 30.
+- Mesh: 71,480 triangles, 39,518 vertices, at most 4 bones per vertex, 19 clothes shapes (Body 19, Arms 16, Head 0) plus the 5 mouth shapes.
+- Export test with 2048 textures: shapes off by at most 0.0001 mm, normals exact, bent clothes within 0.03 mm of the test poses.
+- Repeatability: an earlier full run gave a mesh identical to the one it was compared with (0.0000 mm).
+- Time: mesh about 95 s, drape_fix.py about 4 min 50 s.
+notes: OPEN POINTS
+- The low faults whole/new-9, legs/body-8 and legs/new-10 are not fixed. The small leftovers are named in the fault list.
+- 19 shapes instead of about 12, and about 5 minutes instead of 2. ArmHigh and ThighBack were added for the swing. Leaving any out brings its fault back.
+- In the far reach pose (arm straight up) the jacket folds much more than before (112 instead of 11 cm2). It is not one of the listed proof poses, and I did not look at the folds there in the final render.
+- all.sh itself was not run as a whole, and 4096 textures were not baked. The same steps were run one by one with 2048 and 1024 textures.
+
+RISKS IN THE CODE
+- unseen() leaves away 445 triangles that it judged only in the 22 training moments. A very different new animation could show a gap there.
+- Many limits in drape_fix.py are heights in metres made for this body. Another body size needs new numbers.
+- fit_normals() in rig.py replaces a private function of Blender's FBX exporter. After a Blender update run check_fit.py, which would report it.
+
+CONFLICTS TO EXPECT
+- bake.py: whoever works on dirt probably changes it too. Mine is the new function eased() and its single call in bake_cloth, directly before nearest(ch, P, N, A).
+- game.py: take the TOPF value, loose(), FITS, the two loose(...) calls and the under=... entry. drape_fix.py cannot run without under.
+- TOPF changes the packing of the cloth atlas, so cloth textures from another copy do not fit this mesh. Bake again after the merge.
+- If someone changes hood, collar or hem geometry, simply run drape_fix.py again. It works on whatever mesh game.py makes.
+- Take the extra steps in all.sh and cache/again.sh as well.
+
+WHAT THE UNITY SIDE MUST DO
+- A small script in LateUpdate, after animation and IK, reads drive.json. For each shape: d = Inverse(turn[frame]) * (turn[bone] * rest); weight = clamp01((dot(d, key) - off) / (on - off)), where turn is the bone's rotation now times the inverse of its bind rotation.
+- Unity blend shape weights run 0 to 100, so multiply by 100.
+- Axes from the file to Unity: x -> -x, y -> -z, z -> y. This mapping is derived, not tried in Unity.
+- Import setting Blend Shape Normals = Import, not Calculate, else the black armpit comes back.
+- Set the same weight on Drifter_Body and Drifter_Arms, or the sleeve seam opens. Arms has 16 of the 19 shapes, so look them up by name.
+- Enlarge the renderer bounds or use updateWhenOffscreen: shapes move cloth by up to 18 cm.
+- The cloth material should be two-sided.
+- Other players' characters need the same script. It works from the bones only, so nothing has to be sent over the network.
+
+FILES
+- Proof pictures: C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/w/move/s/proof (before above, now below). 5_poses.png, between_now.png and others_now.png show only the new state; between_now.png has stand to crouch and stand to swing at 25, 50 and 75 percent.
+- My trial files are deleted. The received state is kept in move/s/prev for comparison and can go after approval.

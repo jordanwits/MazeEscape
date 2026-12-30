@@ -38,35 +38,55 @@ def lathe(prof, pos, axis, sides, up=(0, 0, 1)):
 
 BTN = [(0, .0030), (.0030, .0031), (.0044, .0036), (.0058, .0046), (.0072, .0050), (.0083, .0044), (.0086, .0032), (.0078, .0016), (.0050, .0008), (.0046, -.0010)]
 BTN_LOW = [(0, .0032), (.0046, .0036), (.0072, .0050), (.0086, .0030), (.0060, .0002)]
-def button_spots(J):
-    """position, outward direction and pattern spot of every jacket button"""
+SUNK = .0010          # so deep a button sits in the cloth
+def seat(at, p, uv):
+    """the flat disc that fits the cloth under a button best: its middle and the way it faces. at(piece, pattern points) gives the places of the cloth"""
+    a = np.arange(16) * np.pi / 8; q = at(p, np.asarray(uv) + .0070 * np.stack([np.cos(a), np.sin(a)], 1)); c = q.mean(0); n = np.cross(q - c, np.roll(q, -1, 0) - c).sum(0); return c, n / np.linalg.norm(n)
+def button_spots(J, at=None):
+    """position, outward direction and pattern spot of every jacket button; at: the mesh it is to lie on, else the sculpt with all that is sewn to it"""
     import detail as D; o = []
     for v in D.BUTTON_V: o.append(("front_r", (-.0005 * 0 - 0.0, v)))
     for s in ("front_l", "front_r"): o.append((s, (.133 * (1 if s[-1] == "l" else -1), .4660)))
     for s in ("sleeve_l", "sleeve_r"): o.append((s, (.0705 * (1 if s[-1] == "l" else -1), .026)))
+    def cloth(p, q): x, n = J.at(p, q); return x + n * D.FN["jacket"](p, q, .0014)["h"][:, None]
     r = []
-    for p, uv in o: x, n = J.at(p, [uv]); r.append((x[0] + n[0] * (.0032 if "front" in p and abs(uv[0]) > .05 else .0016), n[0], p, uv))
+    for p, uv in o: x, n = seat(at or cloth, p, uv); r.append((x - n * SUNK, n, p, uv))
     return r
-def buttons(J, low=False):
-    rng = np.random.default_rng(4); ms = []
-    for x, n, p, uv in button_spots(J): a = n + rng.normal(0, .07, 3); ms.append(lathe(BTN_LOW if low else BTN, x, a, 12 if low else 48))
+def capped(m, sides):
+    """closes the back of a lathed part"""
+    c, t, l = m; r = np.arange(len(c) - sides, len(c)); return np.r_[c, c[r].mean(0)[None]], np.r_[t, np.c_[r, np.full(sides, len(c)), np.roll(r, -1)].astype(np.int32)], np.r_[l, [(0, 0)]]
+def buttons(J, low=False, at=None):
+    rng = np.random.default_rng(4); ms = []; k = 12 if low else 48
+    for x, n, p, uv in button_spots(J, at): a = n + rng.normal(0, .02, 3); ms.append(capped(lathe(BTN_LOW if low else BTN, x, a, k), k))
     c, t = join([(m[0], m[1]) for m in ms]); return c, t, np.concatenate([m[2] for m in ms])
 
-def drawstring_paths(hood, hoodie, step=.0022):
-    """from the eyelets in the hood's rim down the chest, lying on the hoodie, ends knotted"""
-    B = kit.BVH(hoodie.co, hoodie.t); out = []
+def drawstring_paths(hood, hoodie, step=.0022, on=None):
+    """out of the eyelets in the hood's rim, over the hood's lower edge and down the chest; ends knotted. on: (points, triangles) they have to lie on, else the two sculpts"""
+    co, t = on or (np.concatenate([hoodie.co, hood.co]), np.concatenate([hoodie.t, hood.t + len(hoodie.co)])); B = kit.BVH(co, t); out = []
     for s, sg, ln, dx in (("hood_l", 1, .235, .012), ("hood_r", -1, .272, -.006)):
-        e, n = hood.at(s, [(.0145 * sg, .030)]); e, n = e[0], n[0]; z = np.arange(0, ln, step); f = z / ln; x = e[0] + sg * dx * f + .004 * np.sin(f * 7 + sg) * f; q = np.c_[x, np.full(len(z), -.35), e[2] - z * .985]; t, b, d = B.rays(q, np.tile([0., 1, 0], (len(q), 1))); y = np.where(t >= 0, q[:, 1] + d, np.nan); k = np.nonzero(~np.isnan(y))[0]; y = np.interp(np.arange(len(y)), k, y[k]); y = np.minimum.accumulate(y[::-1])[::-1] * .15 + y * .85
-        for _ in range(14): y[1:-1] = np.minimum((y[:-2] + 2 * y[1:-1] + y[2:]) / 4, y[1:-1])          # the cord bridges hollows
-        p = np.c_[x, y - .0036, q[:, 2]]; w = ss(z / .030)[:, None]; st = e + n * (.0030 * np.sin(np.pi * np.clip(z / .012, 0, 1)) + .0008)[:, None] + (p[0] - e) * 0 + np.c_[z * 0, z * 0, -z]; p = st * (1 - w) + p * w; p[0] = e - n * .004; out.append(p)
+        e, n = hood.at(s, [(.0145 * sg, .030)]); e, n = e[0], n[0]; z = np.arange(0, ln, step); f = z / ln; x = e[0] + sg * dx * f + .004 * np.sin(f * 7 + sg) * f; q = np.c_[x, np.full(len(z), -.35), e[2] - z * .985]; y = np.full(len(z), 9.)
+        for d in (-.0022, 0, .0022): h, _, r = B.rays(q + (d, 0, 0), np.tile([0., 1, 0], (len(q), 1))); y = np.minimum(y, np.where(h >= 0, q[:, 1] + r, 9.))          # as wide as the cord itself
+        k = np.nonzero(y < 8)[0]; y = np.interp(np.arange(len(y)), k, y[k]) - .0034; lie = y.copy()
+        for i in range(1, len(y)): y[i] = min(y[i], y[i - 1] + .11 * step)          # over the edge it hangs down almost straight until the chest meets it again
+        for _ in range(14): y[1:-1] = np.minimum((y[:-2] + 2 * y[1:-1] + y[2:]) / 4, lie[1:-1])          # the cord bridges hollows
+        p = np.c_[x, y, q[:, 2]]; w = ss(z / .0085)[:, None]; st = e + n * (.0034 * np.sin(np.pi * np.clip(z / .017, 0, .5)) + .0004)[:, None] + np.c_[z * 0, z * 0, -z]; p = st * (1 - w) + p * w; p[0] = e - n * .004; out.append(p)
     return out
-def drawstrings(hood, hoodie, low=False):
-    ms = []
-    for p in drawstring_paths(hood, hoodie):
+def thinned(p, tol):
+    """the points of a path that are needed to follow it within tol"""
+    keep = {0, len(p) - 1}; todo = [(0, len(p) - 1)]
+    while todo:
+        a, b = todo.pop()
+        if b - a < 2: continue
+        d = p[b] - p[a]; d = d / np.linalg.norm(d); v = p[a + 1:b] - p[a]; h = np.linalg.norm(v - (v @ d)[:, None] * d, axis=1); i = h.argmax()
+        if h[i] > tol: keep.add(a + 1 + i); todo += [(a, a + 1 + i), (a + 1 + i, b)]
+    return np.array(sorted(keep))
+def drawstrings(hood, hoodie, low=False, on=None):
+    ms = []; L_ = drawstring_paths(hood, hoodie, on=on)
+    for p in L_:
         l = arclen(p); L = l[-1]; r = np.full(len(p), .0025); k = np.exp(-((l - (L - .030)) / .0042) ** 2); r = r + .0030 * k + .0009 * ss((l - (L - .022)) / .02)          # knot, then a frayed tuft
-        if low: q = np.r_[0, .0068, .0098, .0145, np.linspace(.024, L - .040, 12), L - .034, L - .030, L - .026, L - .018, L]; r = np.interp(q, l, r); p = np.stack([np.interp(q, l, p[:, j]) for j in range(3)], 1)
+        if low: m = np.nonzero((l > .003) & (l < L - .040))[0]; q = np.r_[0, l[m[thinned(p[m], .0008)]], L - .034, L - .030, L - .026, L - .018, L]; r = np.interp(q, l, r); p = np.stack([np.interp(q, l, p[:, j]) for j in range(3)], 1)
         ms.append(tube(p, r, 5 if low else 14))
-    c, t = join([m[:2] for m in ms]); o = np.cumsum([0] + [arclen(p)[-1] + .01 for p in drawstring_paths(hood, hoodie)]); return c, t, np.concatenate([m[2] + (o[i], 0) for i, m in enumerate(ms)])
+    c, t = join([m[:2] for m in ms]); o = np.cumsum([0] + [arclen(p)[-1] + .01 for p in L_]); return c, t, np.concatenate([m[2] + (o[i], 0) for i, m in enumerate(ms)])
 
 # ---------------------------------------------------------------- hat
 RIBS = 132
@@ -82,7 +102,12 @@ class Hat:
         return x, n, L
     # the turned-up cuff in cross-section, (height above the hat's edge, offset outwards): up the inside against the skin, round the lower edge, up the
     # outside and over. On the inside -.005 stands for "touches the skin", however far away that is there
-    PROF = np.array([(.0190, -.0050), (.0120, -.0050), (.0055, -.0049), (.0005, -.0041), (-.0030, -.0022), (-.0044, .0006), (-.0040, .0034), (-.0012, .0053), (.0060, .0060), (.0200, .0063), (.0360, .0062), (.0480, .0060), (.0536, .0055), (.0560, .0040), (.0560, .0018), (.0535, .0004), (.0480, -.0004)])
+    PROF = np.array([(.0190, -.0050), (.0120, -.0050), (.0055, -.0049), (.0005, -.0041), (-.0030, -.0022), (-.0044, .0006), (-.0040, .0034), (-.0012, .0053), (.0060, .0060), (.0200, .0063), (.0360, .0067), (.0470, .0076), (.0528, .0081), (.0566, .0068), (.0576, .0042), (.0558, .0017), (.0525, .0004), (.0480, -.0004)])          # two layers folded over: thick, and standing off the crown a little at the top
+    def wob(self, th): return .0030 * np.sin(th + .8) + .0018 * noise3(np.c_[np.cos(th) * 2.2, np.sin(th) * 2.2, th * 0], 3)
+    def rim(self, th): return self.PROF[:, 0].max() + self.wob(th)          # height of the cuff's upper fold along the hat
+    def press(self, th, v):
+        """the crown is squeezed in where it comes out of the cuff and puffs up right above it"""
+        d = v - self.rim(th); return -.0020 * np.exp(-((d + .001) / .0050) ** 2) + .0015 * np.exp(-((d - .0135) / .0070) ** 2)
     def prof(self):
         """the cross-section finely divided, its arc length, and the arc length at which it turns round the lower edge"""
         P = spline(*self.PROF, n=300); l = arclen(P); return P, l, l[P[:, 0].argmin()]
@@ -95,7 +120,7 @@ class Hat:
         g = np.stack([np.interp(np.mod(th, 2 * np.pi), np.arange(181) * np.pi / 90, np.r_[r, r[:1]]) for r in self.gap]); i = np.clip(v / self.gv[1], 0, len(self.gv) - 1.001); j = i.astype(int); k = np.arange(len(th)); return g[j, k] * (1 - i + j) + g[j + 1, k] * (i - j)
     def cuff(self, th, c):
         """th round the head, c in metres along the folded cuff's cross-section"""
-        P, l, turn = self.prof(); v = np.interp(c, l, P[:, 0]); o = np.interp(c, l, P[:, 1]); wob = .0030 * np.sin(th + .8) + .0018 * noise3(np.c_[np.cos(th) * 2.2, np.sin(th) * 2.2, th * 0], 3); v = np.where(v > .02, v + wob * ss((v - .02) / .03), v); x, n, L = self.base(th, np.maximum(v, 0)); x2, _, _ = self.base(th, np.full(len(th), .008)); x0, _, _ = self.base(th, np.zeros(len(th))); dn = x0 - x2; dn /= np.linalg.norm(dn, axis=1, keepdims=True)
+        P, l, turn = self.prof(); v = np.interp(c, l, P[:, 0]); o = np.interp(c, l, P[:, 1]); v = np.where(v > .02, v + self.wob(th) * ss((v - .02) / .03), v); x, n, L = self.base(th, np.maximum(v, 0)); x2, _, _ = self.base(th, np.full(len(th), .008)); x0, _, _ = self.base(th, np.zeros(len(th))); dn = x0 - x2; dn /= np.linalg.norm(dn, axis=1, keepdims=True)
         o = o * (1 + .16 * noise3(np.c_[np.cos(th) * 3, np.sin(th) * 3, v * 20], 7) * (c > turn)); o = np.where((c < turn) & (o < 0), o / .0050 * (self.room(th, np.maximum(v, 0)) + .0004), o); return x + n * o[:, None] + dn * np.maximum(-v, 0)[:, None], n
     def cuff_len(self): return self.prof()[1][-1]
 def knit(th, v, d, res):
@@ -107,8 +132,8 @@ def knit(th, v, d, res):
 def hat(nu=1056, nv=180, nc=90):
     """high-poly hat: dome and cuff"""
     from boots import grid_tris
-    H = Hat(); th = np.arange(nu) * 2 * np.pi / nu; f = np.linspace(0, 1, nv); T, F = np.meshgrid(th, f); L = np.interp(T.ravel(), np.r_[H.th, 2 * np.pi], np.r_[H.len, H.len[:1]]); v = .040 + F.ravel() * (L - .0416 - .0); x, n, _ = H.base(T.ravel(), v); d = L - v; res = 2 * np.pi * .1 / nu; dome = x + n * knit(T.ravel(), v, d, res)[:, None]; c = np.linspace(0, H.cuff_len(), nc); T2, C2 = np.meshgrid(th, c); y, m = H.cuff(T2.ravel(), C2.ravel()); g = y.reshape(nc, nu, 3)
-    t2 = grid_tris(nc, nu); nn = kit.vertex_normals(y, t2); s = np.sign(((y - y.reshape(nc, nu, 3).mean(1, keepdims=True).repeat(nu, 1).reshape(-1, 3)) * nn).sum()); nn *= s; y = y + nn * knit(T2.ravel() + np.pi / RIBS, C2.ravel(), np.full(len(y), .2), res)[:, None]; return join([(dome, grid_tris(nv, nu)), (y, t2)])
+    H = Hat(); th = np.arange(nu) * 2 * np.pi / nu; f = np.linspace(0, 1, nv); T, F = np.meshgrid(th, f); L = np.interp(T.ravel(), np.r_[H.th, 2 * np.pi], np.r_[H.len, H.len[:1]]); v = .040 + F.ravel() * (L - .0416 - .0); x, n, _ = H.base(T.ravel(), v); d = L - v; res = 2 * np.pi * .1 / nu; dome = x + n * (knit(T.ravel(), v, d, res) + H.press(T.ravel(), v))[:, None]; c = np.linspace(0, H.cuff_len(), nc); T2, C2 = np.meshgrid(th, c); y, m = H.cuff(T2.ravel(), C2.ravel()); g = y.reshape(nc, nu, 3)
+    t2 = grid_tris(nc, nu); nn = kit.vertex_normals(y, t2); s = np.sign(((y - y.reshape(nc, nu, 3).mean(1, keepdims=True).repeat(nu, 1).reshape(-1, 3)) * nn).sum()); nn *= s; y = y + nn * knit(T2.ravel() + np.pi / RIBS, C2.ravel(), np.full(len(y), .2), res)[:, None]; t1 = grid_tris(nv, nu); t1 = t1 if (kit.vertex_normals(dome, t1) * n).sum() > 0 else t1[:, ::-1]; return join([(dome, t1), (y, t2 if s > 0 else t2[:, ::-1])])          # faces look outwards
 
 # ---------------------------------------------------------------- boots
 LACED = 10          # pairs of eyelets from the shaft to the toe cap
@@ -122,9 +147,9 @@ def laces(U, N, low=False, count=LACED, keep=99):
     """criss-cross laces, one short tube per crossing, both ends sunk into their eyelets"""
     E = eyelets(U, count); ms = []; P = lambda i, j: (U[i, j], N[i, j]); mid = U[:, U.shape[1] // 2]
     def seg(a, b, lift, seed):
-        (x0, n0), (x1, n1) = a, b; t = np.linspace(0, 1, 5 if low else 26)[:, None]; n = n0 * (1 - t) + n1 * t; n /= np.linalg.norm(n, axis=1, keepdims=True); h = np.interp(t[:, 0], [0, .10, .25, .5, .75, .90, 1], [-.0016, .0016, .0024, .0024 + lift, .0024, .0016, -.0016])[:, None]; p = x0 * (1 - t) + x1 * t; k = np.exp(-((t - .5) / .30) ** 2); p = p + n * h; d = mid - p[len(p) // 2]; m = mid[np.argmin((d ** 2).sum(1))]; nm = N[np.argmin((d ** 2).sum(1)), U.shape[1] // 2]; g = (m + nm * (.0022 + lift) - p[len(p) // 2]) @ nm; p = p + k * nm * max(g, 0); r = .0021 * (1 + .06 * np.sin(np.arange(len(p)) * 1.9 + seed)); return tube(p, r, 5 if low else 14, flat=.72, up=n)
+        (x0, n0), (x1, n1) = a, b; t = (np.array([0, .16, .39, .61, .84, 1.]) if low else np.linspace(0, 1, 26))[:, None]; n = n0 * (1 - t) + n1 * t; n /= np.linalg.norm(n, axis=1, keepdims=True); h = np.interp(t[:, 0], [0, .10, .25, .5, .75, .90, 1], [-.0016, .0010, .0015, .0015 + lift, .0015, .0010, -.0016])[:, None]; p = x0 * (1 - t) + x1 * t; k = np.exp(-((t - .5) / .30) ** 2); p = p + n * h; c = (p[len(p) // 2 - 1] + p[len(p) // 2]) / 2; d = mid - c; m = mid[np.argmin((d ** 2).sum(1))]; nm = N[np.argmin((d ** 2).sum(1)), U.shape[1] // 2]; g = (m + nm * (.0014 + lift) - c) @ nm; p = p + k * nm * max(g, 0); r = .0021 * (1 + .06 * np.sin(np.arange(len(p)) * 1.9 + seed)); return tube(p, r, 5 if low else 14, flat=.72, up=n)
     k0 = len(E) - 1; i, a, b = E[k0]; ms.append(seg(P(i, a), P(i, b), .0004, 0))
-    for k in range(k0, max(0, k0 - keep), -1): i, a, b = E[k]; j, c, d = E[k - 1]; ms.append(seg(P(i, a), P(j, d), .0004, k)); ms.append(seg(P(i, b), P(j, c), .0030, k + 9))
+    for k in range(k0, max(0, k0 - keep), -1): i, a, b = E[k]; j, c, d = E[k - 1]; ms.append(seg(P(i, a), P(j, d), .0004, k)); ms.append(seg(P(i, b), P(j, c), .0026, k + 9))
     c, t = join([q[:2] for q in ms]); o = 0; uv = []
     for q in ms: o = 0 if o + q[2][:, 0].max() > .30 else o; uv.append(q[2] + (o, 0)); o += q[2][:, 0].max() + .004          # all strands share one short strip of texture
     return c, t, np.concatenate(uv)

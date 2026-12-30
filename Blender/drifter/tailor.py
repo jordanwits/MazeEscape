@@ -33,6 +33,7 @@ def apart(q, d):
     return q[~gone]
 
 ROWS = {}          # piece -> {edge: how many rows of points run parallel to it}, so a fold along a seam finds edges to fold on
+LINES = {}         # piece -> lines of points right on the bend of a fold, drawn on the pattern: triangles then end there and do not cut across it
 class Piece:
     def __init__(self, name, edges, mat):
         self.name, self.mat = name, dict(mat); self.edges = [(n, np.asarray(p, float)) for n, p in edges]
@@ -51,6 +52,7 @@ class Piece:
             r = resample(self.edge(n), count[n] * 2); t = np.gradient(r, axis=0); t /= np.linalg.norm(t, axis=1, keepdims=True)
             for j in range(1, m_ + 1): par.append((r + np.c_[-t[:, 1], t[:, 0]] * h * .87 * j)[j % 2::2])
         if par: r = np.concatenate(par); r = r[inside(b, r)]; r = r[cKDTree(dens).query(r)[0] > .62 * h]; r = apart(r, .4 * h); g = np.concatenate([r, g[cKDTree(r).query(g)[0] > .72 * h]])
+        if LINES.get(self.name): r = np.concatenate(LINES[self.name]); r = r[inside(b, r)]; r = r[cKDTree(dens).query(r)[0] > .35 * h]; g = np.concatenate([r, g[cKDTree(r).query(g)[0] > .62 * h]])
         q = np.concatenate([b, g]); T = Delaunay(q).simplices; c = q[T].mean(1); T = T[inside(b, c)]
         a = q[T[:, 1]] - q[T[:, 0]]; d = q[T[:, 2]] - q[T[:, 0]]; det = a[:, 0] * d[:, 1] - a[:, 1] * d[:, 0]; T[det < 0] = T[det < 0][:, [0, 2, 1]]; T = T[np.abs(det) > 1e-9 * 0 + h * h * 0.02]
         e = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), axis=1); have = set(map(tuple, e)); m = [i for i in range(tot) if tuple(sorted((i, (i + 1) % tot))) not in have]

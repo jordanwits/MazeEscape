@@ -1,0 +1,328 @@
+{
+ "about": "Correction shapes of the clothes. Each frame, for every entry of `shapes`: d = Inverse(turn[frame]) * (turn[bone] * rest); weight = clamp01((dot(d, key) - off) / (on - off)). turn[b] is the world rotation of bone b away from the T-pose the mesh is bound in (now * Inverse(bind)). Axes: x = his left, y = behind him, z = up (Unity, with him facing +z: x -> -x, y -> -z, z -> y). Weights are 0..1 (Unity's SetBlendShapeWeight wants 0..100). Shapes add up; left and right may be on together. The shapes sit on the Body and the Arms mesh; one that is on both must get the same weight on both, one that a mesh lacks does not touch it.",
+ "shapes": [
+  {
+   "name": "Fit_Bend",
+   "bone": "Spine2",
+   "frame": "Hips",
+   "rest": [
+    0,
+    0,
+    1
+   ],
+   "key": [
+    0,
+    -1,
+    0
+   ],
+   "off": 0.1,
+   "on": 0.72
+  },
+  {
+   "name": "Fit_ThighUp_L",
+   "bone": "LeftUpLeg",
+   "frame": "Hips",
+   "rest": [
+    0,
+    0,
+    -1
+   ],
+   "key": [
+    0,
+    -0.7071,
+    0.7071
+   ],
+   "off": -0.1,
+   "on": 0.62
+  },
+  {
+   "name": "Fit_ThighOut_L",
+   "bone": "LeftUpLeg",
+   "frame": "Hips",
+   "rest": [
+    0,
+    0,
+    -1
+   ],
+   "key": [
+    0.64,
+    -0.768,
+    0
+   ],
+   "off": 0.1,
+   "on": 0.85
+  },
+  {
+   "name": "Fit_ThighBack_L",
+   "bone": "LeftUpLeg",
+   "frame": "Hips",
+   "rest": [
+    0,
+    0,
+    -1
+   ],
+   "key": [
+    0,
+    1,
+    0
+   ],
+   "off": 0,
+   "on": 0.4
+  },
+  {
+   "name": "Fit_ArmUp_L",
+   "bone": "LeftArm",
+   "frame": "Spine2",
+   "rest": [
+    1,
+    0,
+    0
+   ],
+   "key": [
+    0.6,
+    0,
+    0.8
+   ],
+   "off": -0.45,
+   "on": 0.6
+  },
+  {
+   "name": "Fit_ArmHigh_L",
+   "bone": "LeftArm",
+   "frame": "Spine2",
+   "rest": [
+    1,
+    0,
+    0
+   ],
+   "key": [
+    0,
+    0,
+    1
+   ],
+   "off": 0,
+   "on": 0.4
+  },
+  {
+   "name": "Fit_ArmFwd_L",
+   "bone": "LeftArm",
+   "frame": "Spine2",
+   "rest": [
+    1,
+    0,
+    0
+   ],
+   "key": [
+    0,
+    -1,
+    0
+   ],
+   "off": 0.15,
+   "on": 0.92
+  },
+  {
+   "name": "Fit_ArmBack_L",
+   "bone": "LeftArm",
+   "frame": "Spine2",
+   "rest": [
+    1,
+    0,
+    0
+   ],
+   "key": [
+    0,
+    1,
+    0
+   ],
+   "off": 0.15,
+   "on": 0.8
+  },
+  {
+   "name": "Fit_Elbow_L",
+   "bone": "LeftForeArm",
+   "frame": "LeftArm",
+   "rest": [
+    1,
+    0,
+    0
+   ],
+   "key": [
+    -1,
+    0,
+    0
+   ],
+   "off": -0.7,
+   "on": 0.3
+  },
+  {
+   "name": "Fit_Knee_L",
+   "bone": "LeftLeg",
+   "frame": "LeftUpLeg",
+   "rest": [
+    0,
+    0,
+    -1
+   ],
+   "key": [
+    0,
+    0,
+    1
+   ],
+   "off": -0.72,
+   "on": 0.3
+  },
+  {
+   "name": "Fit_ThighUp_R",
+   "bone": "RightUpLeg",
+   "frame": "Hips",
+   "rest": [
+    0,
+    0,
+    -1
+   ],
+   "key": [
+    0,
+    -0.7071,
+    0.7071
+   ],
+   "off": -0.1,
+   "on": 0.62
+  },
+  {
+   "name": "Fit_ThighOut_R",
+   "bone": "RightUpLeg",
+   "frame": "Hips",
+   "rest": [
+    0,
+    0,
+    -1
+   ],
+   "key": [
+    -0.64,
+    -0.768,
+    0
+   ],
+   "off": 0.1,
+   "on": 0.85
+  },
+  {
+   "name": "Fit_ThighBack_R",
+   "bone": "RightUpLeg",
+   "frame": "Hips",
+   "rest": [
+    0,
+    0,
+    -1
+   ],
+   "key": [
+    0,
+    1,
+    0
+   ],
+   "off": 0,
+   "on": 0.4
+  },
+  {
+   "name": "Fit_ArmUp_R",
+   "bone": "RightArm",
+   "frame": "Spine2",
+   "rest": [
+    -1,
+    0,
+    0
+   ],
+   "key": [
+    -0.6,
+    0,
+    0.8
+   ],
+   "off": -0.45,
+   "on": 0.6
+  },
+  {
+   "name": "Fit_ArmHigh_R",
+   "bone": "RightArm",
+   "frame": "Spine2",
+   "rest": [
+    -1,
+    0,
+    0
+   ],
+   "key": [
+    0,
+    0,
+    1
+   ],
+   "off": 0,
+   "on": 0.4
+  },
+  {
+   "name": "Fit_ArmFwd_R",
+   "bone": "RightArm",
+   "frame": "Spine2",
+   "rest": [
+    -1,
+    0,
+    0
+   ],
+   "key": [
+    0,
+    -1,
+    0
+   ],
+   "off": 0.15,
+   "on": 0.92
+  },
+  {
+   "name": "Fit_ArmBack_R",
+   "bone": "RightArm",
+   "frame": "Spine2",
+   "rest": [
+    -1,
+    0,
+    0
+   ],
+   "key": [
+    0,
+    1,
+    0
+   ],
+   "off": 0.15,
+   "on": 0.8
+  },
+  {
+   "name": "Fit_Elbow_R",
+   "bone": "RightForeArm",
+   "frame": "RightArm",
+   "rest": [
+    -1,
+    0,
+    0
+   ],
+   "key": [
+    1,
+    0,
+    0
+   ],
+   "off": -0.7,
+   "on": 0.3
+  },
+  {
+   "name": "Fit_Knee_R",
+   "bone": "RightLeg",
+   "frame": "RightUpLeg",
+   "rest": [
+    0,
+    0,
+    -1
+   ],
+   "key": [
+    0,
+    0,
+    1
+   ],
+   "off": -0.72,
+   "on": 0.3
+  }
+ ]
+}

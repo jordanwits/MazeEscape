@@ -1,0 +1,1861 @@
+{
+ "readme": {
+  "what": "The drifter's grips: per held item where it sits in his hand, how the hand stands in the player's axes and how his fingers are bent. Written by Blender/drifter/holds.py; do not edit by hand.",
+  "units": "metres; quaternions as x, y, z, w; angles in degrees; report values in millimetres and degrees",
+  "axes": "Unity: x right, y up, z ahead, left-handed. 'Hand frame' = the local space of the bone mixamorig:RightHand (or LeftHand) as Unity imports Drifter.fbx, bone scale 1. 'Player frame' = the player root with the view level (pitch 0): z is where he looks. 'Item frame' = the item's root transform; lengths in it are already multiplied by the item's own scale",
+  "boneOrder": "the order of right[] and left[]; mixamorig: goes in front of every name",
+  "bones": "restLocalRotation of the 15 finger bones (parent: the bone before, the first joints hang on the hand) and of the hand (parent: the forearm) in his T-pose, only to compare with what Unity has imported (they must agree within 0.1 degrees, otherwise nothing here fits)",
+  "armEstimate": "per HoldPose the turn of RightForeArm and RightHand in the player frame as the clip should leave them, standing, view level, before any wrist offset. CALCULATED without the editor, good to about 6 degrees; the wrist angles in the reports and the sleeves in the pictures rest on it. Measure the real ones and compare",
+  "sockets": "default local pose of the four socket transforms, children of RightHand. A grip below replaces it while its item is held",
+  "mouthFrame": "values for PlayerMouthFrame on his player prefab, measured on his head mesh and head bone",
+  "grips": {
+   "name": "our name",
+   "itemTypeIds": "GrabbableInventoryItem.ItemTypeId this grip is for",
+   "itemPrefab, itemMesh, itemRootScale": "what it was solved on: prefab, name of the mesh (the largest one, by its name in the model file) and localScale.x of the item's root. Key, jailor key and ticket share type id 3, Ball and StarBall share 5: among the grips with the item's type id keep those with the item's gripStyle and mesh name, then take the nearest itemRootScale (the key of the start room is smaller). harmonica_mouth and flashlight_lobby are chosen by what he does, not by the item",
+   "itemScale": "itemRootScale divided by the prefab's own scale",
+   "gripStyle": "the item's gripStyle, says which socket the follower uses",
+   "holdPose": "the Animator's HoldPose the grip was made for",
+   "socketName": "child of RightHand the follower seats the item on",
+   "socketPos, socketRot": "local pose of that socket in the hand frame while this item is held. The follower puts the item's grip point there. socketRot only matters for sword and crowbar, the others take their turn from the aim; for those it is what the hand would have to carry if it did not",
+   "handInPlayer": "the turn RightHand must END with, in the player frame, view level, AFTER the follower's own wrist offset. null: nothing may turn the hand (sword and crowbar swing with their clips, the harmonica at the mouth is turned by the follower, the StarBall by the hand IK, the lobby figure has no component)",
+   "wristOffsetEuler": "heldWristEulerOffset of the item prefab, for checking. The follower (order 700) turns the hand by W = root * Euler(offset) * inverse(root) after us, so at order 690 write inverse(W) * root * handInPlayer",
+   "right, left": "15 local rotations for the finger bones, order boneOrder; null = leave that hand alone",
+   "leftHandInItem, rightHandInItem": "pos and rot of the hand bone in the item frame: where that hand belongs on the item (flare gun: left hand; StarBall: both, a proposal, because there the hand IK decides)",
+   "palm": "only StarBall: the point of the palm that touches the ball and the direction out of the palm, hand frame; palmCenterGuess = the same point in the axes Unity's hand goals seem to use (x to the fingers, y out of the back of the hand, z to the thumb), a first value for rightPalmCenterInHandSpace / leftPalmCenterInHandSpace, to be corrected in the editor",
+   "handAssumed, aim": "only the lobby flashlight: the turn of RightHand in the figure's axes that the grip was solved for (calculated from the clip, to be replaced by the real one, see holds_sampled.json in holds.py), and the direction of the beam in the same axes",
+   "fist, indexEdge, loose": "for holds_check.py: how the numbers in the report were taken. loose = parts of the item inside this box (item frame, mm) hang free (a pull ring); the gaps are measured to the rest",
+   "report": "deepest: how far anything of the hand is inside the item (deepestAt says which bone); itemInHand: the same the other way round; gap: distance of each finger (its two outer links) to the item; palmGap: the palm with the roots of the fingers to the item; palmHollow: the palm without them, so 10 or more means the item hangs in the fingers and the hand is hollow behind it; pads: distance of the fingertip pads; thumbClear: thumb (two outer links) to the nearest other finger; fingersThroughHand: how far a finger is inside another one or the palm; opposition: angle between the push of the thumb's pad and the mean push of the fingers (round a bar their middle links, otherwise their pads); 180 = straight against each other. Only a hint: on a thin bar the thumb closes over the fist beside the index finger and the angle gets small although the hold is right, so judge fists by the picture; wrist: how the hand stands on the forearm of armEstimate, back = bent back (minus: towards the palm), toLittleFinger = sideways (minus: towards the thumb), roll = turned about the forearm before the component passes half of it on; wristClip = the same with the hand as the clip leaves it; turnFromClip = how far the hand turns away from the clip (all good to about 6 degrees)"
+  }
+ },
+ "hand": {
+  "checksum": "13172ffba4f76369",
+  "checksumLeft": "2bce4dde3a33f2e2",
+  "mesh": "game.pkl",
+  "scale": 1.0
+ },
+ "boneOrder": [
+  "RightHandThumb1",
+  "RightHandThumb2",
+  "RightHandThumb3",
+  "RightHandIndex1",
+  "RightHandIndex2",
+  "RightHandIndex3",
+  "RightHandMiddle1",
+  "RightHandMiddle2",
+  "RightHandMiddle3",
+  "RightHandRing1",
+  "RightHandRing2",
+  "RightHandRing3",
+  "RightHandPinky1",
+  "RightHandPinky2",
+  "RightHandPinky3"
+ ],
+ "boneOrderLeft": [
+  "LeftHandThumb1",
+  "LeftHandThumb2",
+  "LeftHandThumb3",
+  "LeftHandIndex1",
+  "LeftHandIndex2",
+  "LeftHandIndex3",
+  "LeftHandMiddle1",
+  "LeftHandMiddle2",
+  "LeftHandMiddle3",
+  "LeftHandRing1",
+  "LeftHandRing2",
+  "LeftHandRing3",
+  "LeftHandPinky1",
+  "LeftHandPinky2",
+  "LeftHandPinky3"
+ ],
+ "bones": {
+  "RightHandThumb1": {
+   "restLocalRotation": [-0.382157, -0.382157, -0.20892, 0.815024]
+  },
+  "RightHandThumb2": {
+   "restLocalRotation": [0.197503, 0.20855, 0.099211, 0.95271]
+  },
+  "RightHandThumb3": {
+   "restLocalRotation": [-0.078437, -0.059799, -0.087793, 0.991244]
+  },
+  "RightHandIndex1": {
+   "restLocalRotation": [-0.045738, -0.045738, -0.044157, 0.996928]
+  },
+  "RightHandIndex2": {
+   "restLocalRotation": [-0.060242, -0.066776, 0.009889, 0.995899]
+  },
+  "RightHandIndex3": {
+   "restLocalRotation": [-0.066517, -0.076038, 0.02101, 0.994662]
+  },
+  "RightHandMiddle1": {
+   "restLocalRotation": [-0.04294, -0.04294, 0.016842, 0.998012]
+  },
+  "RightHandMiddle2": {
+   "restLocalRotation": [-0.060417, -0.059153, 0.00876, 0.99638]
+  },
+  "RightHandMiddle3": {
+   "restLocalRotation": [-0.067209, -0.067607, 0.018681, 0.99527]
+  },
+  "RightHandRing1": {
+   "restLocalRotation": [-0.041684, -0.041684, 0.04835, 0.997089]
+  },
+  "RightHandRing2": {
+   "restLocalRotation": [-0.060492, -0.055552, 0.008227, 0.996588]
+  },
+  "RightHandRing3": {
+   "restLocalRotation": [-0.067507, -0.063594, 0.017572, 0.995535]
+  },
+  "RightHandPinky1": {
+   "restLocalRotation": [-0.040932, -0.040932, 0.068691, 0.995957]
+  },
+  "RightHandPinky2": {
+   "restLocalRotation": [-0.060536, -0.053331, 0.007898, 0.996709]
+  },
+  "RightHandPinky3": {
+   "restLocalRotation": [-0.067682, -0.061108, 0.016885, 0.995691]
+  },
+  "LeftHandThumb1": {
+   "restLocalRotation": [-0.382157, 0.382157, 0.20892, 0.815024]
+  },
+  "LeftHandThumb2": {
+   "restLocalRotation": [0.197503, -0.20855, -0.099211, 0.95271]
+  },
+  "LeftHandThumb3": {
+   "restLocalRotation": [-0.078437, 0.059799, 0.087793, 0.991244]
+  },
+  "LeftHandIndex1": {
+   "restLocalRotation": [-0.045738, 0.045738, 0.044157, 0.996928]
+  },
+  "LeftHandIndex2": {
+   "restLocalRotation": [-0.060242, 0.066776, -0.009889, 0.995899]
+  },
+  "LeftHandIndex3": {
+   "restLocalRotation": [-0.066517, 0.076038, -0.02101, 0.994662]
+  },
+  "LeftHandMiddle1": {
+   "restLocalRotation": [-0.04294, 0.04294, -0.016842, 0.998012]
+  },
+  "LeftHandMiddle2": {
+   "restLocalRotation": [-0.060417, 0.059153, -0.00876, 0.99638]
+  },
+  "LeftHandMiddle3": {
+   "restLocalRotation": [-0.067209, 0.067607, -0.018681, 0.99527]
+  },
+  "LeftHandRing1": {
+   "restLocalRotation": [-0.041684, 0.041684, -0.04835, 0.997089]
+  },
+  "LeftHandRing2": {
+   "restLocalRotation": [-0.060492, 0.055552, -0.008227, 0.996588]
+  },
+  "LeftHandRing3": {
+   "restLocalRotation": [-0.067507, 0.063594, -0.017572, 0.995535]
+  },
+  "LeftHandPinky1": {
+   "restLocalRotation": [-0.040932, 0.040932, -0.068691, 0.995957]
+  },
+  "LeftHandPinky2": {
+   "restLocalRotation": [-0.060536, 0.053331, -0.007898, 0.996709]
+  },
+  "LeftHandPinky3": {
+   "restLocalRotation": [-0.067682, 0.061108, -0.016885, 0.995691]
+  },
+  "RightHand": {
+   "restLocalRotation": [0.0, 0.0, 0.0, 1.0]
+  },
+  "LeftHand": {
+   "restLocalRotation": [0.0, 0.0, 0.0, 1.0]
+  }
+ },
+ "armEstimate": {
+  "1": {
+   "RightForeArm": [0.505041, 0.467196, 0.655594, 0.311221],
+   "RightHand": [0.741994, 0.311268, 0.588262, 0.080653]
+  },
+  "3": {
+   "RightForeArm": [0.505041, 0.467196, 0.655594, 0.311221],
+   "RightHand": [0.741994, 0.311268, 0.588262, 0.080653]
+  },
+  "4": {
+   "RightForeArm": [0.505041, 0.467196, 0.655594, 0.311221],
+   "RightHand": [0.741994, 0.311268, 0.588262, 0.080653]
+  },
+  "5": {
+   "RightForeArm": [0.505041, 0.467196, 0.655594, 0.311221],
+   "RightHand": [0.653951, 0.501137, 0.505589, 0.256107]
+  },
+  "6": {
+   "RightForeArm": [0.26745, 0.457977, 0.537367, 0.655717],
+   "RightHand": [0.627175, 0.477594, 0.40008, 0.467431],
+   "LeftForeArm": [0.254344, -0.514943, -0.609727, 0.546238]
+  },
+  "7": {
+   "RightForeArm": [0.398584, 0.501995, 0.605653, 0.471504],
+   "RightHand": [0.56, 0.476882, 0.507712, 0.448567]
+  }
+ },
+ "sockets": {
+  "GripSocket_R": {
+   "pos": [0.010113, 0.101438, -0.052269],
+   "rot": [-0.684099, -0.239673, -0.664765, 0.180702],
+   "like": "flashlight"
+  },
+  "PinchSocket_R": {
+   "pos": [0.030017, 0.116159, -0.083481],
+   "rot": [-0.75911, -0.278706, -0.530029, 0.255233],
+   "like": "ticket"
+  },
+  "CupSocket_R": {
+   "pos": [0.003737, 0.128781, -0.052459],
+   "rot": [-0.537315, -0.618243, -0.353397, 0.451862],
+   "like": "energydrink"
+  },
+  "BallSocket_R": {
+   "pos": [-0.017096, 0.098016, -0.098424],
+   "rot": [-0.778029, -0.070795, -0.317677, 0.537345],
+   "like": "ball"
+  }
+ },
+ "mouthFrame": {
+  "faceForwardInHead": [0.0, 0.099504, 0.995037],
+  "faceUpInHead": [0.0, 0.995037, -0.099504],
+  "mouthInFace": [0.0, 0.0108, 0.1446]
+ },
+ "grips": [
+  {
+   "name": "flashlight",
+   "itemTypeIds": [1],
+   "itemScale": 1.0,
+   "itemPrefab": "Flashlight.prefab",
+   "itemMesh": "LP_FlashLight",
+   "itemRootScale": 1.0,
+   "gripStyle": 0,
+   "holdPose": 1,
+   "socketName": "GripSocket_R",
+   "socketPos": [0.010113, 0.101438, -0.052269],
+   "socketRot": [-0.684099, -0.239673, -0.664765, 0.180702],
+   "handInPlayer": [0.684099, 0.239673, 0.664765, 0.180702],
+   "wristOffsetEuler": [0.0, 0.0, 0.0],
+   "right": [
+    [-0.488863, 0.193285, -0.232313, 0.818343],
+    [0.225912, 0.203799, 0.147634, 0.941081],
+    [0.025083, -0.04818, 0.163569, 0.985035],
+    [-0.190671, -0.042475, -0.014168, 0.980632],
+    [-0.425378, -0.060365, 0.069824, 0.900297],
+    [-0.307149, -0.072161, 0.097016, 0.943949],
+    [-0.382257, -0.0556, 0.056014, 0.92068],
+    [-0.479463, -0.051844, 0.069516, 0.873267],
+    [-0.424703, -0.060833, 0.118046, 0.89554],
+    [-0.495664, -0.064699, 0.072462, 0.863065],
+    [-0.505526, -0.047868, 0.068749, 0.858735],
+    [-0.343106, -0.059608, 0.089308, 0.93314],
+    [-0.509158, -0.087744, 0.111316, 0.848922],
+    [-0.513496, -0.045709, 0.066992, 0.854251],
+    [-0.268106, -0.058872, 0.066885, 0.95926]
+   ],
+   "left": null,
+   "leftHandInItem": null,
+   "rightHandInItem": null,
+   "palm": null,
+   "fist": true,
+   "indexEdge": null,
+   "loose": null,
+   "report": {
+    "deepest": 0.51,
+    "deepestAt": "Pinky3",
+    "itemInHand": 0.51,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "palmGap": 0.82,
+    "palmHollow": 8.0,
+    "thumbClear": 12.42,
+    "fingersThroughHand": 0.0,
+    "opposition": 114,
+    "wrist": {
+     "back": -8,
+     "toLittleFinger": 33,
+     "roll": -15
+    },
+    "wristClip": {
+     "back": 9,
+     "toLittleFinger": 39,
+     "roll": -16
+    },
+    "turnFromClip": 18
+   }
+  },
+  {
+   "name": "glowstick",
+   "itemTypeIds": [2],
+   "itemScale": 1.0,
+   "itemPrefab": "Glowstick.prefab",
+   "itemMesh": "Cylinder",
+   "itemRootScale": 0.02692,
+   "gripStyle": 0,
+   "holdPose": 1,
+   "socketName": "GripSocket_R",
+   "socketPos": [-0.009531, 0.054856, -0.053963],
+   "socketRot": [-0.525701, -0.632742, -0.278089, 0.495926],
+   "handInPlayer": [0.566411, 0.633094, 0.292869, 0.438859],
+   "wristOffsetEuler": [-74.7, 0.0, 0.0],
+   "right": [
+    [-0.628286, 0.069945, -0.377662, 0.676562],
+    [0.402295, 0.151284, 0.470892, 0.770411],
+    [-0.042276, -0.056177, 0.000891, 0.997525],
+    [-0.639214, -0.002478, -0.010751, 0.76895],
+    [-0.596563, -0.053291, 0.097923, 0.794785],
+    [-0.356896, -0.070684, 0.112729, 0.92462],
+    [-0.698975, -0.022239, 0.021404, 0.714479],
+    [-0.559943, -0.048865, 0.081185, 0.823095],
+    [-0.500474, -0.057912, 0.139107, 0.852538],
+    [-0.737362, -0.067668, 0.066591, 0.668793],
+    [-0.614292, -0.04367, 0.08354, 0.783428],
+    [-0.416152, -0.057554, 0.108321, 0.900984],
+    [-0.748639, -0.014261, 0.018814, 0.662557],
+    [-0.647893, -0.040449, 0.084525, 0.755946],
+    [-0.280481, -0.058642, 0.069972, 0.955508]
+   ],
+   "left": null,
+   "leftHandInItem": null,
+   "rightHandInItem": null,
+   "palm": null,
+   "fist": true,
+   "indexEdge": null,
+   "loose": null,
+   "report": {
+    "deepest": 0.48,
+    "deepestAt": "Pinky1",
+    "itemInHand": 0.42,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.12,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "palmGap": 0.0,
+    "palmHollow": 0.0,
+    "thumbClear": 3.51,
+    "fingersThroughHand": 1.34,
+    "opposition": 54,
+    "wrist": {
+     "back": 34,
+     "toLittleFinger": -22,
+     "roll": -29
+    },
+    "wristClip": {
+     "back": 30,
+     "toLittleFinger": -28,
+     "roll": -33
+    },
+    "turnFromClip": 10
+   }
+  },
+  {
+   "name": "key",
+   "itemTypeIds": [3],
+   "itemScale": 1.0,
+   "itemPrefab": "Key.prefab",
+   "itemMesh": "Key_C",
+   "itemRootScale": 1.0,
+   "gripStyle": 0,
+   "holdPose": 1,
+   "socketName": "GripSocket_R",
+   "socketPos": [-0.019935, 0.073363, -0.045658],
+   "socketRot": [-0.67221, -0.230133, -0.676452, 0.19387],
+   "handInPlayer": [0.709501, 0.195459, 0.661159, 0.145853],
+   "wristOffsetEuler": [0.0, 0.0, 0.0],
+   "right": [
+    [-0.309124, -0.077482, -0.185265, 0.929578],
+    [0.190631, 0.209581, 0.087615, 0.955018],
+    [-0.068982, -0.058898, -0.064511, 0.993786],
+    [-0.36251, -0.02427, -0.03516, 0.931],
+    [-0.748361, -0.043607, 0.12284, 0.650357],
+    [-0.528832, -0.063428, 0.167037, 0.829706],
+    [-0.583521, -0.034265, 0.024589, 0.811002],
+    [-0.757043, -0.03817, 0.109762, 0.642947],
+    [-0.53703, -0.056268, 0.149267, 0.828343],
+    [-0.668032, -0.111749, 0.116595, 0.726396],
+    [-0.71691, -0.03842, 0.097495, 0.689245],
+    [-0.55875, -0.05205, 0.145438, 0.814823],
+    [-0.702034, -0.10877, 0.108254, 0.695413],
+    [-0.672106, -0.039285, 0.087684, 0.734195],
+    [-0.295687, -0.058343, 0.073766, 0.950644]
+   ],
+   "left": null,
+   "leftHandInItem": null,
+   "rightHandInItem": null,
+   "palm": null,
+   "fist": true,
+   "indexEdge": null,
+   "loose": null,
+   "report": {
+    "deepest": 0.8,
+    "deepestAt": "Index1",
+    "itemInHand": 0.92,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.04,
+     "Index": 0.0,
+     "Middle": 0.38,
+     "Ring": 0.78,
+     "Pinky": 0.0
+    },
+    "palmGap": 0.0,
+    "palmHollow": 0.0,
+    "thumbClear": 4.23,
+    "fingersThroughHand": 1.23,
+    "opposition": 61,
+    "wrist": {
+     "back": -10,
+     "toLittleFinger": 39,
+     "roll": -17
+    },
+    "wristClip": {
+     "back": 9,
+     "toLittleFinger": 39,
+     "roll": -16
+    },
+    "turnFromClip": 18
+   }
+  },
+  {
+   "name": "key_small",
+   "itemTypeIds": [3],
+   "itemScale": 0.84974,
+   "itemPrefab": "Key.prefab",
+   "itemMesh": "Key_C",
+   "itemRootScale": 0.84974,
+   "gripStyle": 0,
+   "holdPose": 1,
+   "socketName": "GripSocket_R",
+   "socketPos": [-0.02497, 0.074375, -0.041181],
+   "socketRot": [-0.70965, -0.174448, -0.650396, 0.207242],
+   "handInPlayer": [0.74647, 0.141909, 0.630337, 0.159121],
+   "wristOffsetEuler": [0.0, 0.0, 0.0],
+   "right": [
+    [-0.316713, -0.051802, -0.208895, 0.923782],
+    [0.211393, 0.206327, 0.122789, 0.947452],
+    [-0.050026, -0.056994, -0.018035, 0.996957],
+    [-0.358038, -0.010756, -0.071735, 0.930885],
+    [-0.818867, -0.037332, 0.134413, 0.556773],
+    [-0.413636, -0.068679, 0.130651, 0.898398],
+    [-0.586212, -0.03733, 0.029062, 0.808776],
+    [-0.820585, -0.033128, 0.118975, 0.558021],
+    [-0.608353, -0.052554, 0.169092, 0.773662],
+    [-0.679065, -0.112876, 0.115954, 0.71602],
+    [-0.824655, -0.030856, 0.112148, 0.553548],
+    [-0.611553, -0.049407, 0.159183, 0.773449],
+    [-0.725243, -0.024357, 0.025892, 0.687575],
+    [-0.728493, -0.036249, 0.095041, 0.677459],
+    [-0.524035, -0.051554, 0.130732, 0.840023]
+   ],
+   "left": null,
+   "leftHandInItem": null,
+   "rightHandInItem": null,
+   "palm": null,
+   "fist": true,
+   "indexEdge": null,
+   "loose": null,
+   "report": {
+    "deepest": 0.94,
+    "deepestAt": "hand",
+    "itemInHand": 1.18,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.11,
+     "Ring": 0.15,
+     "Pinky": 0.02
+    },
+    "palmGap": 0.88,
+    "palmHollow": 0.9,
+    "thumbClear": 3.24,
+    "fingersThroughHand": 1.06,
+    "opposition": 43,
+    "wrist": {
+     "back": -15,
+     "toLittleFinger": 41,
+     "roll": -25
+    },
+    "wristClip": {
+     "back": 9,
+     "toLittleFinger": 39,
+     "roll": -16
+    },
+    "turnFromClip": 22
+   }
+  },
+  {
+   "name": "jailorkey",
+   "itemTypeIds": [3],
+   "itemScale": 1.0,
+   "itemPrefab": "JailorKey.prefab",
+   "itemMesh": "Mesh_0",
+   "itemRootScale": 17.83123,
+   "gripStyle": 0,
+   "holdPose": 1,
+   "socketName": "GripSocket_R",
+   "socketPos": [-0.028991, 0.060311, -0.040163],
+   "socketRot": [-0.724378, -0.156881, -0.616429, 0.265856],
+   "handInPlayer": [0.76325, 0.128706, 0.594687, 0.217329],
+   "wristOffsetEuler": [0.0, 0.0, 0.0],
+   "right": [
+    [-0.389241, 0.060353, -0.212377, 0.894284],
+    [0.173796, 0.211921, 0.059388, 0.959874],
+    [0.029674, -0.047577, 0.174539, 0.983052],
+    [-0.417399, -0.042912, 0.018766, 0.907516],
+    [-0.673849, -0.048874, 0.110609, 0.728907],
+    [-0.387341, -0.069652, 0.122346, 0.911124],
+    [-0.595923, -0.067905, 0.07084, 0.797024],
+    [-0.657387, -0.044299, 0.095313, 0.746187],
+    [-0.467805, -0.059248, 0.130026, 0.872205],
+    [-0.704883, -0.127558, 0.125687, 0.686347],
+    [-0.658669, -0.04158, 0.089575, 0.745924],
+    [-0.437529, -0.056862, 0.113886, 0.890149],
+    [-0.74246, -0.096275, 0.091372, 0.656609],
+    [-0.639235, -0.040847, 0.083396, 0.763384],
+    [-0.274237, -0.058759, 0.068414, 0.957424]
+   ],
+   "left": null,
+   "leftHandInItem": null,
+   "rightHandInItem": null,
+   "palm": null,
+   "fist": true,
+   "indexEdge": null,
+   "loose": null,
+   "report": {
+    "deepest": 0.53,
+    "deepestAt": "Pinky3",
+    "itemInHand": 0.6,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "palmGap": 0.0,
+    "palmHollow": 0.0,
+    "thumbClear": 5.0,
+    "fingersThroughHand": 0.95,
+    "opposition": 58,
+    "wrist": {
+     "back": -18,
+     "toLittleFinger": 35,
+     "roll": -32
+    },
+    "wristClip": {
+     "back": 9,
+     "toLittleFinger": 39,
+     "roll": -16
+    },
+    "turnFromClip": 26
+   }
+  },
+  {
+   "name": "clownkey",
+   "itemTypeIds": [15],
+   "itemScale": 1.0,
+   "itemPrefab": "ClownKey.prefab",
+   "itemMesh": "Mesh_0",
+   "itemRootScale": 30.56229,
+   "gripStyle": 0,
+   "holdPose": 1,
+   "socketName": "GripSocket_R",
+   "socketPos": [-0.011695, 0.080912, -0.046974],
+   "socketRot": [-0.686844, -0.149997, -0.660745, 0.262988],
+   "handInPlayer": [0.72739, 0.119181, 0.639982, 0.217078],
+   "wristOffsetEuler": [0.0, 0.0, 0.0],
+   "right": [
+    [-0.334131, 0.1727, -0.219515, 0.900191],
+    [0.172183, 0.212131, 0.056697, 0.960281],
+    [0.009622, -0.050158, 0.126517, 0.990649],
+    [-0.36794, -0.053639, 0.040777, 0.927405],
+    [-0.673098, -0.048921, 0.110486, 0.729616],
+    [-0.388117, -0.069624, 0.122591, 0.910763],
+    [-0.540533, -0.082487, 0.095368, 0.83182],
+    [-0.648968, -0.044742, 0.094092, 0.753648],
+    [-0.501444, -0.05787, 0.139376, 0.851927],
+    [-0.638942, -0.111542, 0.121287, 0.751399],
+    [-0.644043, -0.042296, 0.087586, 0.75878],
+    [-0.429418, -0.057129, 0.111774, 0.894339],
+    [-0.642998, -0.118989, 0.12934, 0.745431],
+    [-0.527111, -0.045257, 0.068768, 0.8458],
+    [-0.313186, -0.057978, 0.078131, 0.944695]
+   ],
+   "left": null,
+   "leftHandInItem": null,
+   "rightHandInItem": null,
+   "palm": null,
+   "fist": true,
+   "indexEdge": null,
+   "loose": null,
+   "report": {
+    "deepest": 0.82,
+    "deepestAt": "hand",
+    "itemInHand": 0.89,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "palmGap": 0.16,
+    "palmHollow": 0.2,
+    "thumbClear": 3.16,
+    "fingersThroughHand": 0.86,
+    "opposition": 87,
+    "wrist": {
+     "back": -21,
+     "toLittleFinger": 35,
+     "roll": -27
+    },
+    "wristClip": {
+     "back": 9,
+     "toLittleFinger": 39,
+     "roll": -16
+    },
+    "turnFromClip": 28
+   }
+  },
+  {
+   "name": "bandage",
+   "itemTypeIds": [4],
+   "itemScale": 1.0,
+   "itemPrefab": "bandage.prefab",
+   "itemMesh": "Mesh_0",
+   "itemRootScale": 0.30508,
+   "gripStyle": 2,
+   "holdPose": 4,
+   "socketName": "CupSocket_R",
+   "socketPos": [-0.03275, 0.12277, -0.084201],
+   "socketRot": [-0.625897, -0.517598, -0.399595, 0.425053],
+   "handInPlayer": [0.666704, 0.507962, 0.403396, 0.367087],
+   "wristOffsetEuler": [-74.7, 0.0, 0.0],
+   "right": [
+    [-0.528788, 0.339081, -0.2384, 0.740657],
+    [0.178229, 0.21133, 0.066797, 0.958703],
+    [0.077061, -0.040903, 0.286873, 0.953988],
+    [-0.325497, -0.019133, -0.060703, 0.943399],
+    [-0.431907, -0.060152, 0.070896, 0.897113],
+    [-0.22392, -0.074092, 0.070727, 0.96921],
+    [-0.359946, -0.045058, 0.029708, 0.931411],
+    [-0.386392, -0.05456, 0.056022, 0.919014],
+    [-0.32265, -0.063859, 0.089681, 0.940094],
+    [-0.317811, -0.035487, 0.006117, 0.94747],
+    [-0.392829, -0.051096, 0.053422, 0.916636],
+    [-0.307238, -0.060451, 0.079972, 0.946338],
+    [-0.171425, -0.048898, 0.071204, 0.981403],
+    [-0.373166, -0.049503, 0.048684, 0.925163],
+    [-0.255596, -0.059094, 0.063764, 0.962867]
+   ],
+   "left": null,
+   "leftHandInItem": null,
+   "rightHandInItem": null,
+   "palm": null,
+   "fist": true,
+   "indexEdge": null,
+   "loose": null,
+   "report": {
+    "deepest": 0.75,
+    "deepestAt": "Index3",
+    "itemInHand": 0.94,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "palmGap": 0.0,
+    "palmHollow": 10.2,
+    "thumbClear": 15.12,
+    "fingersThroughHand": 0.0,
+    "opposition": 126,
+    "wrist": {
+     "back": 20,
+     "toLittleFinger": -2,
+     "roll": -29
+    },
+    "wristClip": {
+     "back": 30,
+     "toLittleFinger": -28,
+     "roll": -33
+    },
+    "turnFromClip": 29
+   }
+  },
+  {
+   "name": "energydrink",
+   "itemTypeIds": [9],
+   "itemScale": 1.0,
+   "itemPrefab": "EnergyDrink.prefab",
+   "itemMesh": "Mesh_0",
+   "itemRootScale": 6.22488,
+   "gripStyle": 2,
+   "holdPose": 4,
+   "socketName": "CupSocket_R",
+   "socketPos": [0.003737, 0.128781, -0.052459],
+   "socketRot": [-0.537315, -0.618243, -0.353397, 0.451862],
+   "handInPlayer": [0.578341, 0.612373, 0.366765, 0.394974],
+   "wristOffsetEuler": [-74.7, 0.0, 0.0],
+   "right": [
+    [-0.494586, 0.173809, -0.261985, 0.810271],
+    [0.18223, 0.210781, 0.073497, 0.957581],
+    [0.054119, -0.044236, 0.232695, 0.970035],
+    [-0.399272, -0.018671, -0.039012, 0.915812],
+    [-0.488877, -0.058113, 0.080247, 0.866708],
+    [-0.267848, -0.073155, 0.084602, 0.956947],
+    [-0.487676, -0.064597, 0.07004, 0.867809],
+    [-0.443236, -0.052987, 0.064264, 0.892527],
+    [-0.375813, -0.062404, 0.104457, 0.918672],
+    [-0.495032, -0.041066, 0.031204, 0.867343],
+    [-0.450605, -0.049568, 0.06128, 0.889237],
+    [-0.325928, -0.060025, 0.084837, 0.939665],
+    [-0.416844, -0.054122, 0.058292, 0.905491],
+    [-0.474908, -0.046904, 0.061958, 0.876598],
+    [-0.239206, -0.059366, 0.059675, 0.967313]
+   ],
+   "left": null,
+   "leftHandInItem": null,
+   "rightHandInItem": null,
+   "palm": null,
+   "fist": true,
+   "indexEdge": null,
+   "loose": null,
+   "report": {
+    "deepest": 0.47,
+    "deepestAt": "Pinky1",
+    "itemInHand": 0.45,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "palmGap": 0.74,
+    "palmHollow": 14.4,
+    "thumbClear": 13.88,
+    "fingersThroughHand": 0.0,
+    "opposition": 103,
+    "wrist": {
+     "back": 28,
+     "toLittleFinger": -16,
+     "roll": -23
+    },
+    "wristClip": {
+     "back": 30,
+     "toLittleFinger": -28,
+     "roll": -33
+    },
+    "turnFromClip": 18
+   }
+  },
+  {
+   "name": "flareammo",
+   "itemTypeIds": [11],
+   "itemScale": 1.0,
+   "itemPrefab": "FlareAmmo.prefab",
+   "itemMesh": "FlareAmmo",
+   "itemRootScale": 1.0,
+   "gripStyle": 0,
+   "holdPose": 1,
+   "socketName": "GripSocket_R",
+   "socketPos": [-0.057769, 0.040879, -0.02259],
+   "socketRot": [-0.684931, -0.330176, -0.624457, 0.178625],
+   "handInPlayer": [0.719449, 0.297698, 0.614774, 0.125782],
+   "wristOffsetEuler": [0.0, 0.0, 0.0],
+   "right": [
+    [-0.399409, 0.090583, -0.22225, 0.884801],
+    [0.174588, 0.211817, 0.06071, 0.95967],
+    [0.036783, -0.046627, 0.191496, 0.979695],
+    [-0.436703, -0.033541, 0.001275, 0.898979],
+    [-0.64604, -0.05057, 0.106045, 0.754208],
+    [-0.4181, -0.068506, 0.132061, 0.896136],
+    [-0.609017, -0.069873, 0.072944, 0.786699],
+    [-0.640769, -0.045164, 0.092904, 0.760752],
+    [-0.471431, -0.059105, 0.131034, 0.870109],
+    [-0.708278, -0.123085, 0.120849, 0.684535],
+    [-0.649923, -0.042012, 0.088386, 0.753673],
+    [-0.417147, -0.057523, 0.10858, 0.900494],
+    [-0.742439, -0.08869, 0.084754, 0.658585],
+    [-0.648686, -0.040412, 0.084629, 0.755256],
+    [-0.281482, -0.058623, 0.070222, 0.955196]
+   ],
+   "left": null,
+   "leftHandInItem": null,
+   "rightHandInItem": null,
+   "palm": null,
+   "fist": true,
+   "indexEdge": null,
+   "loose": null,
+   "report": {
+    "deepest": 1.02,
+    "deepestAt": "Thumb3",
+    "itemInHand": 1.0,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "palmGap": 0.0,
+    "palmHollow": 0.0,
+    "thumbClear": 4.96,
+    "fingersThroughHand": 0.98,
+    "opposition": 66,
+    "wrist": {
+     "back": 3,
+     "toLittleFinger": 35,
+     "roll": -15
+    },
+    "wristClip": {
+     "back": 9,
+     "toLittleFinger": 39,
+     "roll": -16
+    },
+    "turnFromClip": 7
+   }
+  },
+  {
+   "name": "sword",
+   "itemTypeIds": [12],
+   "itemScale": 1.0,
+   "itemPrefab": "Sword.prefab",
+   "itemMesh": "RustySword",
+   "itemRootScale": 1.0,
+   "gripStyle": 0,
+   "holdPose": 7,
+   "socketName": "GripSocket_R",
+   "socketPos": [0.016681, 0.077367, -0.048415],
+   "socketRot": [0.444645, 0.63423, 0.481212, 0.410461],
+   "handInPlayer": null,
+   "wristOffsetEuler": [0.0, 0.0, 0.0],
+   "right": [
+    [-0.572551, 0.116859, -0.348947, 0.732643],
+    [0.348603, 0.172527, 0.367322, 0.844858],
+    [0.000334, -0.051305, 0.104174, 0.993235],
+    [-0.582331, -0.024151, 0.007262, 0.812561],
+    [-0.5969, -0.053274, 0.097978, 0.794527],
+    [-0.370382, -0.070239, 0.116989, 0.918802],
+    [-0.668872, -0.047639, 0.046345, 0.740401],
+    [-0.547474, -0.049369, 0.079377, 0.831586],
+    [-0.463533, -0.059414, 0.128839, 0.874647],
+    [-0.718045, -0.096919, 0.094912, 0.68265],
+    [-0.545334, -0.046469, 0.074162, 0.833638],
+    [-0.417515, -0.057511, 0.108676, 0.900313],
+    [-0.738247, -0.041561, 0.042664, 0.671895],
+    [-0.556886, -0.044209, 0.072653, 0.826223],
+    [-0.313195, -0.057978, 0.078133, 0.944692]
+   ],
+   "left": null,
+   "leftHandInItem": null,
+   "rightHandInItem": null,
+   "palm": null,
+   "fist": true,
+   "indexEdge": null,
+   "loose": null,
+   "report": {
+    "deepest": 0.73,
+    "deepestAt": "Pinky1",
+    "itemInHand": 0.75,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "palmGap": 0.0,
+    "palmHollow": 0.0,
+    "thumbClear": 4.32,
+    "fingersThroughHand": 0.96,
+    "opposition": 50,
+    "wrist": {
+     "back": 13,
+     "toLittleFinger": 9,
+     "roll": -16
+    },
+    "wristClip": {
+     "back": 13,
+     "toLittleFinger": 9,
+     "roll": -16
+    },
+    "turnFromClip": null
+   }
+  },
+  {
+   "name": "crowbar",
+   "itemTypeIds": [16],
+   "itemScale": 1.0,
+   "itemPrefab": "Crowbar.prefab",
+   "itemMesh": "Crowbar",
+   "itemRootScale": 1.0,
+   "gripStyle": 0,
+   "holdPose": 7,
+   "socketName": "GripSocket_R",
+   "socketPos": [-0.010973, 0.068171, -0.043356],
+   "socketRot": [0.456455, 0.657079, 0.46961, 0.373313],
+   "handInPlayer": null,
+   "wristOffsetEuler": [0.0, 0.0, 0.0],
+   "right": [
+    [-0.557029, 0.09073, -0.316429, 0.76247],
+    [0.320505, 0.181495, 0.315235, 0.874622],
+    [-0.014288, -0.05305, 0.068878, 0.996111],
+    [-0.548954, -0.020144, -0.00402, 0.8356],
+    [-0.582705, -0.053991, 0.095648, 0.805227],
+    [-0.326451, -0.071618, 0.103113, 0.93684],
+    [-0.642523, -0.050162, 0.048392, 0.763089],
+    [-0.582105, -0.047928, 0.084398, 0.8073],
+    [-0.457768, -0.059634, 0.127237, 0.877897],
+    [-0.717262, -0.105086, 0.102627, 0.681146],
+    [-0.593701, -0.04456, 0.08074, 0.799384],
+    [-0.455489, -0.056246, 0.11856, 0.880517],
+    [-0.746541, -0.058378, 0.057847, 0.660244],
+    [-0.636931, -0.040951, 0.083095, 0.765334],
+    [-0.306707, -0.058116, 0.076515, 0.946942]
+   ],
+   "left": null,
+   "leftHandInItem": null,
+   "rightHandInItem": null,
+   "palm": null,
+   "fist": true,
+   "indexEdge": null,
+   "loose": null,
+   "report": {
+    "deepest": 0.52,
+    "deepestAt": "Middle2",
+    "itemInHand": 0.81,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.05,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "palmGap": 0.16,
+    "palmHollow": 0.2,
+    "thumbClear": 4.31,
+    "fingersThroughHand": 0.98,
+    "opposition": 72,
+    "wrist": {
+     "back": 13,
+     "toLittleFinger": 9,
+     "roll": -16
+    },
+    "wristClip": {
+     "back": 13,
+     "toLittleFinger": 9,
+     "roll": -16
+    },
+    "turnFromClip": null
+   }
+  },
+  {
+   "name": "flashbang",
+   "itemTypeIds": [13],
+   "itemScale": 1.0,
+   "itemPrefab": "Flashbang.prefab",
+   "itemMesh": "Flashbang.001",
+   "itemRootScale": 1.1679,
+   "gripStyle": 0,
+   "holdPose": 1,
+   "socketName": "GripSocket_R",
+   "socketPos": [0.010194, 0.08049, -0.053705],
+   "socketRot": [-0.557969, -0.553292, -0.332758, 0.521355],
+   "handInPlayer": [0.602097, 0.551535, 0.34133, 0.465599],
+   "wristOffsetEuler": [-74.7, 0.0, 0.0],
+   "right": [
+    [-0.583581, 0.222985, -0.28666, 0.726317],
+    [0.180319, 0.211045, 0.070294, 0.958125],
+    [0.114715, -0.034999, 0.374924, 0.919265],
+    [-0.530459, 0.006272, -0.049578, 0.846236],
+    [-0.476709, -0.058576, 0.07825, 0.87361],
+    [-0.23879, -0.073795, 0.075424, 0.965321],
+    [-0.586588, -0.040316, 0.033219, 0.808199],
+    [-0.484964, -0.05166, 0.070314, 0.870171],
+    [-0.170963, -0.066697, 0.047519, 0.981868],
+    [-0.599914, -0.100946, 0.114895, 0.78531],
+    [-0.49691, -0.048152, 0.067577, 0.863826],
+    [-0.217262, -0.062122, 0.056552, 0.972492],
+    [-0.621372, -0.117262, 0.13175, 0.763406],
+    [-0.454214, -0.047496, 0.059258, 0.88765],
+    [-0.265754, -0.058915, 0.066298, 0.959952]
+   ],
+   "left": null,
+   "leftHandInItem": null,
+   "rightHandInItem": null,
+   "palm": null,
+   "fist": true,
+   "indexEdge": null,
+   "loose": null,
+   "report": {
+    "deepest": 0.87,
+    "deepestAt": "Index1",
+    "itemInHand": 1.0,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.08
+    },
+    "palmGap": 0.0,
+    "palmHollow": 6.2,
+    "thumbClear": 12.9,
+    "fingersThroughHand": 0.07,
+    "opposition": 81,
+    "wrist": {
+     "back": 23,
+     "toLittleFinger": -17,
+     "roll": -32
+    },
+    "wristClip": {
+     "back": 30,
+     "toLittleFinger": -28,
+     "roll": -33
+    },
+    "turnFromClip": 13
+   }
+  },
+  {
+   "name": "decoy",
+   "itemTypeIds": [14],
+   "itemScale": 1.0,
+   "itemPrefab": "DecoyGrenade.prefab",
+   "itemMesh": "DecoyGrenade.001",
+   "itemRootScale": 1.3182,
+   "gripStyle": 0,
+   "holdPose": 1,
+   "socketName": "GripSocket_R",
+   "socketPos": [0.044581, 0.102725, -0.078424],
+   "socketRot": [-0.646566, -0.550193, -0.441063, 0.291038],
+   "handInPlayer": [0.681083, 0.532621, 0.446191, 0.230988],
+   "wristOffsetEuler": [-74.7, 0.0, 0.0],
+   "right": [
+    [-0.55957, 0.201866, -0.295852, 0.747397],
+    [0.215267, 0.205673, 0.129397, 0.945841],
+    [0.071037, -0.041797, 0.272686, 0.958566],
+    [-0.236285, -0.009837, -0.140468, 0.961427],
+    [-0.479694, -0.058464, 0.07874, 0.871938],
+    [-0.299204, -0.072374, 0.094507, 0.946735],
+    [-0.356081, -0.066119, 0.084439, 0.92828],
+    [-0.343648, -0.055576, 0.049825, 0.936128],
+    [-0.250888, -0.065434, 0.069734, 0.963281],
+    [-0.44335, -0.061797, 0.070427, 0.891438],
+    [-0.322374, -0.052628, 0.043841, 0.944131],
+    [-0.251676, -0.061555, 0.065509, 0.963628],
+    [-0.532026, -0.027905, 0.013331, 0.846163],
+    [-0.533804, -0.045028, 0.069641, 0.841532],
+    [-0.428374, -0.054964, 0.106867, 0.895575]
+   ],
+   "left": null,
+   "leftHandInItem": null,
+   "rightHandInItem": null,
+   "palm": null,
+   "fist": true,
+   "indexEdge": null,
+   "loose": [
+    [10, 60, 25],
+    [42, 96, 46]
+   ],
+   "report": {
+    "deepest": 0.68,
+    "deepestAt": "Thumb1",
+    "itemInHand": 1.25,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.54
+    },
+    "palmGap": 0.31,
+    "palmHollow": 5.1,
+    "thumbClear": 14.96,
+    "fingersThroughHand": 0.0,
+    "opposition": 136,
+    "wrist": {
+     "back": 26,
+     "toLittleFinger": 9,
+     "roll": -19
+    },
+    "wristClip": {
+     "back": 30,
+     "toLittleFinger": -28,
+     "roll": -33
+    },
+    "turnFromClip": 42
+   }
+  },
+  {
+   "name": "ring",
+   "itemTypeIds": [6, 7, 8],
+   "itemScale": 1.0,
+   "itemPrefab": "RingBlue.prefab",
+   "itemMesh": "Mesh_0",
+   "itemRootScale": 16.79519,
+   "gripStyle": 0,
+   "holdPose": 1,
+   "socketName": "GripSocket_R",
+   "socketPos": [-0.123237, -0.075957, -0.173939],
+   "socketRot": [0.536333, 0.398211, 0.743534, 0.030536],
+   "handInPlayer": [-0.563705, -0.350501, -0.744005, 0.076436],
+   "wristOffsetEuler": [0.0, 0.0, 0.0],
+   "right": [
+    [-0.464635, 0.273783, -0.287875, 0.791381],
+    [0.212333, 0.206169, 0.124392, 0.947067],
+    [0.026597, -0.047982, 0.167189, 0.984397],
+    [-0.426662, -0.064621, 0.065638, 0.899708],
+    [-0.603109, -0.052951, 0.098998, 0.789718],
+    [-0.262424, -0.07328, 0.082889, 0.958589],
+    [-0.535033, -0.088284, 0.10488, 0.833634],
+    [-0.60096, -0.047086, 0.087132, 0.793119],
+    [-0.401908, -0.061594, 0.11171, 0.906751],
+    [-0.608571, -0.108641, 0.123165, 0.776318],
+    [-0.600523, -0.04427, 0.081668, 0.794193],
+    [-0.360069, -0.059172, 0.093723, 0.926318],
+    [-0.602692, -0.122636, 0.142372, 0.775534],
+    [-0.607874, -0.042214, 0.079305, 0.788934],
+    [-0.211746, -0.059781, 0.052825, 0.974063]
+   ],
+   "left": null,
+   "leftHandInItem": null,
+   "rightHandInItem": null,
+   "palm": null,
+   "fist": true,
+   "indexEdge": null,
+   "loose": null,
+   "report": {
+    "deepest": 0.7,
+    "deepestAt": "Thumb1",
+    "itemInHand": 0.75,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "palmGap": 0.39,
+    "palmHollow": 1.0,
+    "thumbClear": 6.84,
+    "fingersThroughHand": 1.17,
+    "opposition": 66,
+    "wrist": {
+     "back": 18,
+     "toLittleFinger": 41,
+     "roll": 19
+    },
+    "wristClip": {
+     "back": 9,
+     "toLittleFinger": 39,
+     "roll": -16
+    },
+    "turnFromClip": 33
+   }
+  },
+  {
+   "name": "ticket",
+   "itemTypeIds": [3],
+   "itemScale": 1.0,
+   "itemPrefab": "Ticket.prefab",
+   "itemMesh": "Mesh_0",
+   "itemRootScale": 11.41873,
+   "gripStyle": 1,
+   "holdPose": 3,
+   "socketName": "PinchSocket_R",
+   "socketPos": [0.030017, 0.116159, -0.083481],
+   "socketRot": [-0.75911, -0.278706, -0.530029, 0.255233],
+   "handInPlayer": [0.794109, 0.254849, 0.514392, 0.19961],
+   "wristOffsetEuler": [0.0, 0.0, 0.0],
+   "right": [
+    [-0.464255, -0.036238, -0.126258, 0.875907],
+    [0.183646, 0.210584, 0.075872, 0.957169],
+    [-0.075937, -0.059564, -0.081631, 0.991979],
+    [-0.470615, -0.025369, -0.009165, 0.881926],
+    [-0.406361, -0.060965, 0.066702, 0.909233],
+    [-0.171096, -0.074987, 0.054042, 0.980909],
+    [-0.500177, -0.055174, 0.053262, 0.862521],
+    [-0.560247, -0.048853, 0.081229, 0.822884],
+    [-0.360576, -0.062848, 0.100222, 0.925198],
+    [-0.543014, -0.055999, 0.056578, 0.835942],
+    [-0.570127, -0.045521, 0.077534, 0.816622],
+    [-0.37723, -0.058706, 0.09819, 0.919027],
+    [-0.55974, -0.073102, 0.082503, 0.821304],
+    [-0.576785, -0.043462, 0.075249, 0.812261],
+    [-0.379112, -0.056388, 0.094578, 0.918776]
+   ],
+   "left": null,
+   "leftHandInItem": null,
+   "rightHandInItem": null,
+   "palm": null,
+   "fist": false,
+   "indexEdge": 1.2,
+   "loose": null,
+   "report": {
+    "deepest": 0.77,
+    "deepestAt": "Index3",
+    "itemInHand": 1.18,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0
+    },
+    "pads": {
+     "Thumb": 0.0,
+     "Index": 0.0
+    },
+    "palmGap": null,
+    "palmHollow": null,
+    "thumbClear": 2.15,
+    "fingersThroughHand": 0.0,
+    "opposition": 170,
+    "wrist": {
+     "back": -1,
+     "toLittleFinger": 33,
+     "roll": -33
+    },
+    "wristClip": {
+     "back": 9,
+     "toLittleFinger": 39,
+     "roll": -16
+    },
+    "turnFromClip": 18
+   }
+  },
+  {
+   "name": "harmonica_mouth",
+   "itemTypeIds": [17],
+   "itemScale": 1.0,
+   "itemPrefab": "Harmonica.prefab",
+   "itemMesh": "Harmonica.001",
+   "itemRootScale": 1.0,
+   "gripStyle": 0,
+   "holdPose": 1,
+   "socketName": "GripSocket_R",
+   "socketPos": [0.020853, 0.126531, -0.08796],
+   "socketRot": [0.124825, -0.689889, 0.019251, 0.712813],
+   "handInPlayer": null,
+   "wristOffsetEuler": [0.0, 0.0, 0.0],
+   "right": [
+    [-0.43754, 0.324242, -0.085313, 0.834355],
+    [0.172874, 0.212041, 0.05785, 0.960107],
+    [-0.084301, -0.06034, -0.102265, 0.98934],
+    [-0.377328, -0.026725, -0.025301, 0.925348],
+    [-0.152257, -0.066099, 0.024992, 0.985811],
+    [-0.147103, -0.075311, 0.046464, 0.985155],
+    [-0.353018, -0.04004, 0.016126, 0.93462],
+    [-0.31763, -0.056128, 0.046052, 0.945431],
+    [-0.212837, -0.066098, 0.059158, 0.973053],
+    [-0.397906, -0.055844, 0.06047, 0.913726],
+    [-0.246416, -0.053908, 0.033511, 0.967083],
+    [-0.181743, -0.062615, 0.047306, 0.98021],
+    [-0.281863, -0.057678, 0.082135, 0.954191],
+    [-0.355566, -0.049878, 0.046388, 0.932166],
+    [-0.272745, -0.058787, 0.068042, 0.957875]
+   ],
+   "left": null,
+   "leftHandInItem": null,
+   "rightHandInItem": null,
+   "palm": null,
+   "fist": false,
+   "indexEdge": null,
+   "loose": null,
+   "report": {
+    "deepest": 0.79,
+    "deepestAt": "Middle3",
+    "itemInHand": 0.68,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "palmGap": null,
+    "palmHollow": null,
+    "thumbClear": 12.21,
+    "fingersThroughHand": 0.0,
+    "opposition": 167,
+    "wrist": null,
+    "wristClip": null,
+    "turnFromClip": null
+   }
+  },
+  {
+   "name": "harmonica",
+   "itemTypeIds": [17],
+   "itemScale": 1.0,
+   "itemPrefab": "Harmonica.prefab",
+   "itemMesh": "Harmonica.001",
+   "itemRootScale": 1.0,
+   "gripStyle": 0,
+   "holdPose": 1,
+   "socketName": "GripSocket_R",
+   "socketPos": [-0.048316, 0.062962, -0.10182],
+   "socketRot": [-0.616914, -0.248081, -0.708518, 0.23638],
+   "handInPlayer": [0.658194, 0.213279, 0.696312, 0.190902],
+   "wristOffsetEuler": [0.0, 0.0, 0.0],
+   "right": [
+    [-0.473046, 0.206591, -0.119028, 0.848163],
+    [0.172125, 0.212139, 0.0566, 0.960295],
+    [-0.081241, -0.06006, -0.09471, 0.990365],
+    [-0.393972, -0.044348, 0.01975, 0.917839],
+    [-0.099828, -0.066557, 0.016386, 0.992641],
+    [-0.124351, -0.075573, 0.039277, 0.988576],
+    [-0.465099, -0.064287, 0.070625, 0.880092],
+    [-0.246362, -0.057398, 0.035719, 0.966817],
+    [-0.203276, -0.066247, 0.056501, 0.975243],
+    [-0.572428, -0.070728, 0.077202, 0.813243],
+    [-0.138257, -0.055112, 0.018802, 0.988683],
+    [-0.145235, -0.063027, 0.037804, 0.986664],
+    [-0.50744, -0.083708, 0.104943, 0.851167],
+    [-0.319382, -0.050584, 0.041667, 0.945357],
+    [-0.247332, -0.059234, 0.061702, 0.965148]
+   ],
+   "left": null,
+   "leftHandInItem": null,
+   "rightHandInItem": null,
+   "palm": null,
+   "fist": false,
+   "indexEdge": null,
+   "loose": null,
+   "report": {
+    "deepest": 0.55,
+    "deepestAt": "Middle3",
+    "itemInHand": 0.59,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.09,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.09,
+     "Pinky": 0.0
+    },
+    "palmGap": null,
+    "palmHollow": null,
+    "thumbClear": 12.86,
+    "fingersThroughHand": 0.31,
+    "opposition": 167,
+    "wrist": {
+     "back": -13,
+     "toLittleFinger": 33,
+     "roll": -12
+    },
+    "wristClip": {
+     "back": 9,
+     "toLittleFinger": 39,
+     "roll": -16
+    },
+    "turnFromClip": 23
+   }
+  },
+  {
+   "name": "ball",
+   "itemTypeIds": [5],
+   "itemScale": 1.0,
+   "itemPrefab": "Ball.prefab",
+   "itemMesh": "Mesh_0",
+   "itemRootScale": 7.93574,
+   "gripStyle": 3,
+   "holdPose": 5,
+   "socketName": "BallSocket_R",
+   "socketPos": [-0.017096, 0.098016, -0.098424],
+   "socketRot": [-0.778029, -0.070795, -0.317677, 0.537345],
+   "handInPlayer": [0.820797, 0.071287, 0.288803, 0.487651],
+   "wristOffsetEuler": [0.0, 0.0, 0.0],
+   "right": [
+    [-0.373162, -0.269593, -0.256838, 0.849767],
+    [0.250258, 0.199067, 0.189779, 0.928293],
+    [0.001122, -0.051209, 0.106073, 0.993038],
+    [-0.303127, -0.013692, -0.08638, 0.948928],
+    [-0.122933, -0.066379, 0.020179, 0.989987],
+    [-0.107342, -0.075739, 0.033905, 0.990753],
+    [-0.268544, -0.038493, 0.003173, 0.962493],
+    [-0.136505, -0.058697, 0.019791, 0.988701],
+    [-0.116089, -0.067279, 0.032267, 0.990432],
+    [-0.233113, -0.062452, 0.107451, 0.964475],
+    [-0.138237, -0.055112, 0.018799, 0.988686],
+    [-0.122117, -0.063239, 0.031786, 0.989989],
+    [-0.210552, -0.067306, 0.144568, 0.964488],
+    [-0.095923, -0.05318, 0.012514, 0.993888],
+    [-0.11573, -0.06082, 0.028871, 0.990996]
+   ],
+   "left": null,
+   "leftHandInItem": null,
+   "rightHandInItem": null,
+   "palm": null,
+   "fist": false,
+   "indexEdge": null,
+   "loose": null,
+   "report": {
+    "deepest": 0.36,
+    "deepestAt": "Index1",
+    "itemInHand": 0.42,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "palmGap": 0.07,
+    "palmHollow": 7.4,
+    "thumbClear": 7.39,
+    "fingersThroughHand": 0.0,
+    "opposition": 67,
+    "wrist": {
+     "back": -15,
+     "toLittleFinger": 5,
+     "roll": -74
+    },
+    "wristClip": {
+     "back": 18,
+     "toLittleFinger": 7,
+     "roll": -16
+    },
+    "turnFromClip": 0
+   }
+  },
+  {
+   "name": "flaregun",
+   "itemTypeIds": [10],
+   "itemScale": 1.0,
+   "itemPrefab": "FlareGunFull.prefab",
+   "itemMesh": "FlareGun",
+   "itemRootScale": 1.0,
+   "gripStyle": 0,
+   "holdPose": 6,
+   "socketName": "GripSocket_R",
+   "socketPos": [-0.008462, 0.105307, -0.030971],
+   "socketRot": [-0.544348, -0.493676, -0.584828, 0.343432],
+   "handInPlayer": [0.544348, 0.493676, 0.584828, 0.343432],
+   "wristOffsetEuler": [0.0, 0.0, 0.0],
+   "right": [
+    [-0.351084, 0.086868, -0.243962, 0.89982],
+    [0.250374, 0.199043, 0.189981, 0.928225],
+    [-0.029708, -0.054807, 0.03149, 0.997558],
+    [-0.066964, -0.047304, -0.003413, 0.996628],
+    [-0.187025, -0.065688, 0.030699, 0.979676],
+    [-0.206294, -0.074419, 0.06516, 0.973478],
+    [-0.321588, -0.072507, 0.108163, 0.937883],
+    [-0.709342, -0.041326, 0.102846, 0.696095],
+    [-0.520994, -0.057009, 0.14481, 0.839252],
+    [-0.454815, -0.052924, 0.052424, 0.887465],
+    [-0.704093, -0.039161, 0.095752, 0.702532],
+    [-0.461695, -0.056026, 0.120176, 0.877073],
+    [-0.369962, -0.062949, 0.082892, 0.923198],
+    [-0.595043, -0.042741, 0.077631, 0.798793],
+    [-0.466865, -0.0537, 0.11647, 0.874979]
+   ],
+   "left": [
+    [-0.410685, 0.5406, 0.266829, 0.684026],
+    [0.249155, -0.199295, -0.187856, 0.928931],
+    [-0.088084, 0.060683, 0.111617, 0.987978],
+    [-0.391151, 0.046952, -0.025628, 0.918771],
+    [-0.477035, 0.058564, -0.078303, 0.873428],
+    [-0.429968, 0.068035, -0.13581, 0.889974],
+    [-0.614816, 0.077571, -0.082462, 0.780502],
+    [-0.334663, 0.055772, -0.048522, 0.939434],
+    [-0.239901, 0.065638, -0.066681, 0.966278],
+    [-0.623604, 0.049829, -0.048343, 0.778652],
+    [-0.322527, 0.052625, -0.043862, 0.944078],
+    [-0.259882, 0.061407, -0.067645, 0.961309],
+    [-0.610355, 0.080449, -0.088068, 0.783095],
+    [-0.432611, 0.048078, -0.056439, 0.898527],
+    [-0.302368, 0.058207, -0.075432, 0.948417]
+   ],
+   "leftHandInItem": {
+    "pos": [-0.125955, -0.015388, 0.067223],
+    "rot": [0.020967, 0.098739, -0.842038, 0.529889]
+   },
+   "rightHandInItem": null,
+   "palm": null,
+   "fist": true,
+   "indexEdge": null,
+   "loose": null,
+   "report": {
+    "deepest": 0.89,
+    "deepestAt": "Middle3",
+    "itemInHand": 0.99,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.0,
+     "Index": 0.38,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "palmGap": 0.0,
+    "palmHollow": 6.4,
+    "thumbClear": 7.25,
+    "fingersThroughHand": 0.64,
+    "opposition": 68,
+    "wrist": {
+     "back": 32,
+     "toLittleFinger": 36,
+     "roll": 4
+    },
+    "wristClip": {
+     "back": 39,
+     "toLittleFinger": 26,
+     "roll": -16
+    },
+    "turnFromClip": 27
+   },
+   "reportLeft": {
+    "deepest": 0.75,
+    "deepestAt": "Thumb1",
+    "itemInHand": 1.3,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.11,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "palmGap": 0.84,
+    "palmHollow": 0.8,
+    "thumbClear": 7.89,
+    "fingersThroughHand": 0.06,
+    "opposition": 121
+   }
+  },
+  {
+   "name": "starball",
+   "itemTypeIds": [5],
+   "itemScale": 1.0,
+   "itemPrefab": "StarBall.prefab",
+   "itemMesh": "Mesh1.0",
+   "itemRootScale": 20.69219,
+   "gripStyle": 0,
+   "holdPose": 2,
+   "socketName": null,
+   "socketPos": null,
+   "socketRot": null,
+   "handInPlayer": null,
+   "wristOffsetEuler": [0.0, 0.0, 0.0],
+   "right": [
+    [-0.345219, -0.437168, -0.31975, 0.766465],
+    [0.241058, 0.20093, 0.17378, 0.933444],
+    [-0.050225, -0.057014, -0.018522, 0.996937],
+    [-0.050133, -0.04466, -0.062104, 0.995809],
+    [-0.053257, -0.066803, 0.008742, 0.996305],
+    [-0.073531, -0.075997, 0.023226, 0.994122],
+    [-0.058926, -0.042363, 0.004307, 0.997354],
+    [-0.054035, -0.059175, 0.007834, 0.996753],
+    [-0.063663, -0.067624, 0.017695, 0.99552],
+    [-0.04347, -0.041864, 0.050605, 0.996894],
+    [-0.052104, -0.055579, 0.007086, 0.997069],
+    [-0.069678, -0.063583, 0.018137, 0.995376],
+    [-0.002156, -0.038363, 0.068225, 0.99693],
+    [-0.062892, -0.053323, 0.008205, 0.996561],
+    [-0.077336, -0.061062, 0.019293, 0.994946]
+   ],
+   "left": [
+    [-0.345219, 0.437168, 0.31975, 0.766465],
+    [0.241058, -0.20093, -0.17378, 0.933444],
+    [-0.050225, 0.057014, 0.018522, 0.996937],
+    [-0.050133, 0.04466, 0.062104, 0.995809],
+    [-0.053257, 0.066803, -0.008742, 0.996305],
+    [-0.073531, 0.075997, -0.023226, 0.994122],
+    [-0.058926, 0.042363, -0.004307, 0.997354],
+    [-0.054035, 0.059175, -0.007834, 0.996753],
+    [-0.063663, 0.067624, -0.017695, 0.99552],
+    [-0.04347, 0.041864, -0.050605, 0.996894],
+    [-0.052104, 0.055579, -0.007086, 0.997069],
+    [-0.069678, 0.063583, -0.018137, 0.995376],
+    [-0.002156, 0.038363, -0.068225, 0.99693],
+    [-0.062892, 0.053323, -0.008205, 0.996561],
+    [-0.077336, 0.061062, -0.019293, 0.994946]
+   ],
+   "leftHandInItem": {
+    "pos": [-0.205647, 0.024512, -0.15136],
+    "rot": [0.673794, -0.354961, -0.478192, 0.437421]
+   },
+   "rightHandInItem": {
+    "pos": [0.205647, 0.024512, -0.15136],
+    "rot": [0.673794, 0.354961, 0.478192, 0.437421]
+   },
+   "palm": {
+    "right": {
+     "point": [-0.031195, 0.09322, -0.020264],
+     "out": [-0.000128, 0.220971, -0.97528],
+     "palmCenterGuess": [0.09322, -0.020264, -0.031195]
+    },
+    "left": {
+     "point": [0.031195, 0.09322, -0.020264],
+     "out": [0.000128, 0.220971, -0.97528],
+     "palmCenterGuess": [0.09322, -0.020264, -0.031195]
+    }
+   },
+   "fist": false,
+   "indexEdge": null,
+   "loose": null,
+   "report": {
+    "deepest": 0.41,
+    "deepestAt": "Ring3",
+    "itemInHand": 0.4,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "palmGap": 0.0,
+    "palmHollow": 2.6,
+    "thumbClear": 6.55,
+    "fingersThroughHand": 0.0,
+    "opposition": 35,
+    "wrist": null,
+    "wristClip": null,
+    "turnFromClip": null
+   },
+   "reportLeft": {
+    "deepest": 0.04,
+    "deepestAt": "Ring3",
+    "itemInHand": 0.01,
+    "gap": {
+     "Thumb": 0.16,
+     "Index": 0.0,
+     "Middle": 0.08,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.16,
+     "Index": 0.02,
+     "Middle": 0.08,
+     "Ring": 0.0,
+     "Pinky": 0.04
+    },
+    "palmGap": 0.02,
+    "palmHollow": 2.9,
+    "thumbClear": 6.55,
+    "fingersThroughHand": 0.0,
+    "opposition": 34
+   }
+  },
+  {
+   "name": "flashlight_lobby",
+   "itemTypeIds": [1],
+   "itemScale": 1.0,
+   "itemPrefab": "Flashlight.prefab",
+   "itemMesh": "LP_FlashLight",
+   "itemRootScale": 1.0,
+   "gripStyle": 0,
+   "holdPose": 1,
+   "socketName": "GripSocket_R",
+   "socketPos": [0.010415, 0.088696, -0.064164],
+   "socketRot": [-0.723609, -0.345, -0.583441, 0.13024],
+   "handInPlayer": null,
+   "wristOffsetEuler": [0.0, 0.0, 0.0],
+   "right": [
+    [-0.442613, 0.132943, -0.306516, 0.832147],
+    [0.172372, 0.212107, 0.057012, 0.960234],
+    [-0.033297, -0.055204, 0.022763, 0.99766],
+    [-0.408772, -0.04781, 0.028865, 0.910926],
+    [-0.206569, -0.065418, 0.033907, 0.975654],
+    [-0.218148, -0.074202, 0.068904, 0.970648],
+    [-0.509476, -0.073769, 0.084377, 0.853154],
+    [-0.314849, -0.056184, 0.045649, 0.946377],
+    [-0.374999, -0.062428, 0.104231, 0.919029],
+    [-0.599695, -0.059504, 0.06078, 0.795695],
+    [-0.386171, -0.051256, 0.052517, 0.919503],
+    [-0.369202, -0.058927, 0.0961, 0.922487],
+    [-0.649626, -0.049617, 0.048938, 0.757053],
+    [-0.413531, -0.048563, 0.05395, 0.907592],
+    [-0.289379, -0.058469, 0.072192, 0.952696]
+   ],
+   "left": null,
+   "leftHandInItem": null,
+   "rightHandInItem": null,
+   "palm": null,
+   "fist": true,
+   "indexEdge": null,
+   "loose": null,
+   "aim": [0.04, -0.12, 1.0],
+   "handAssumed": [0.741994, 0.311268, 0.588262, 0.080653],
+   "report": {
+    "deepest": 0.62,
+    "deepestAt": "Ring2",
+    "itemInHand": 0.54,
+    "gap": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.0,
+     "Ring": 0.0,
+     "Pinky": 0.0
+    },
+    "pads": {
+     "Thumb": 0.0,
+     "Index": 0.0,
+     "Middle": 0.44,
+     "Ring": 0.1,
+     "Pinky": 0.0
+    },
+    "palmGap": 0.0,
+    "palmHollow": 0.0,
+    "thumbClear": 12.7,
+    "fingersThroughHand": 0.0,
+    "opposition": 164,
+    "wrist": {
+     "back": 9,
+     "toLittleFinger": 39,
+     "roll": -16
+    },
+    "wristClip": {
+     "back": 9,
+     "toLittleFinger": 39,
+     "roll": -16
+    },
+    "turnFromClip": 0
+   }
+  }
+ ]
+}

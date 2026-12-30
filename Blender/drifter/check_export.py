@@ -4,11 +4,16 @@ import bpy, sys, os, pickle
 import numpy as np
 from mathutils import Matrix
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE); import poses
-fbx, blend = sys.argv[sys.argv.index("--") + 1:][:2]; G = pickle.load(open(HERE + "/cache/game.pkl", "rb")); GR = ("Body", "Arms", "Head"); want = {g: np.concatenate([p["xt"] for p in G["parts"] if p["group"] == g]) for g in GR}
+fbx, blend = sys.argv[sys.argv.index("--") + 1:][:2]; G = pickle.load(open(HERE + "/cache/game%s.pkl" % os.environ.get("TRIAL", ""), "rb")); GR = ("Body", "Arms", "Head"); want = {g: np.concatenate([p["xt"] for p in G["parts"] if p["group"] == g]) for g in GR}
 bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.fbx(filepath=fbx); arm = next(o for o in bpy.data.objects if o.type == "ARMATURE"); print("CHECK fbx: %d bones, same names %s, scale %s" % (len(arm.data.bones), sorted(b.name for b in arm.data.bones) == sorted(G["names"]), tuple(round(v, 4) for v in arm.matrix_world.to_scale())))
 head = max((np.array(arm.matrix_world @ arm.data.bones[n].head_local) - G["heads"][n]) @ (np.array(arm.matrix_world @ arm.data.bones[n].head_local) - G["heads"][n]) for n in G["names"]) ** .5
 for g in GR:
     o = bpy.data.objects["Drifter_" + g]; v = np.empty(len(o.data.vertices) * 3, np.float32); o.data.vertices.foreach_get("co", v); v = v.reshape(-1, 3) @ np.array(o.matrix_world.to_3x3()).T + np.array(o.matrix_world.translation); w = want[g]; lo = np.abs(v.min(0) - w.min(0)).max(), np.abs(v.max(0) - w.max(0)).max(); nb = max(len(q.groups) for q in o.data.vertices); sm = [sum(e.weight for e in q.groups) for q in o.data.vertices]; print("CHECK fbx %s: %d vertices (built %d), %d tris, bounds off by %.4f mm, at most %d bones a vertex, weights add up to %.3f..%.3f, uv layers %d, materials %s" % (g, len(v), len(w), sum(len(p.vertices) - 2 for p in o.data.polygons), 1e3 * max(lo), nb, min(sm), max(sm), len(o.data.uv_layers), [m.name for m in o.data.materials]))
+for g in GR:          # the materials arrive on the right triangles
+    o = bpy.data.objects["Drifter_" + g]; mi = np.empty(len(o.data.polygons), np.int32); o.data.polygons.foreach_get("material_index", mi); n = {}
+    for p in G["parts"]:
+        if p["group"] == g: k = "Drifter_" + ("fray" if p["name"] == "frays" else p["mat"]).capitalize(); n[k] = n.get(k, 0) + len(p["t"])
+    got = {m.name: int((mi == i).sum()) for i, m in enumerate(o.data.materials)}; print("CHECK fbx materials of %s: %s, %s" % (g, got, "as built" if got == n else "WRONG, built were %s" % n))
 import mixing
 def keys(o):          # {name: how far each vertex moves}, in the space of the scene
     K = o.data.shape_keys.key_blocks if o.data.shape_keys else []; g = lambda k: (lambda v: (k.data.foreach_get("co", v), v.reshape(-1, 3))[1])(np.empty(len(o.data.vertices) * 3, np.float32)); return {k.name: (g(k) - g(K[0])) @ np.array(o.matrix_world.to_3x3()).T for k in K[1:]}

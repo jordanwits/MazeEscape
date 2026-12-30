@@ -2,7 +2,7 @@
 import pickle, sys, numpy as np
 from tailor import *
 import poses, fit
-G = pickle.load(open(HERE + "/cache/game.pkl", "rb")); P = G["parts"]; ALL = fit.USE + ["carry", "stand", "reach"]
+G = pickle.load(open(__import__("os").environ.get("DRIFTER_PKL") or HERE + "/cache/game.pkl", "rb")); P = G["parts"]; ALL = fit.USE + ["carry", "stand", "reach"]
 def run(show=True):
     tot = {}
     for sd in ("l", "r"):

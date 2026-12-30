@@ -1,7 +1,7 @@
 """view.py tag z height views [--tex=dir --light= --pose= --w= --res= --x= --y= --samples= --clay=1]   textured look at the game mesh"""
 import sys, json, math, os, subprocess
 S = "C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad"; HERE = os.path.dirname(os.path.abspath(__file__)).replace("\\", "/"); BL = "H:/blender/blender.exe"
-A = dict(f=0, q=35, r=-90, l=90, b=180, k=145, p=-35, o=-145)
+A = dict(f=0, q=35, r=-90, l=90, b=180, k=145, p=-35, o=-145, n=-65)
 def away():
     """seconds since anybody touched mouse or keyboard"""
     import ctypes
@@ -17,6 +17,7 @@ def card_free():
 def run(job, path, threads=None, at_once=3):
     job["gpu"] = card_free()
     if job["gpu"]: at_once, threads = 2, 2
+    if job.get("hipoly"): at_once, threads = 1, 2 if job["gpu"] else 6          # the sculpt takes 4 GB of memory each time it is opened
     if "+" in str(job.get("pose")): import poses; poses.ready()
     json.dump(job, open(path, "w")); cs = job["cams"]; threads = threads or max(2, 6 // min(at_once, len(cs)))          # six threads in all, however many pictures
     for i in range(0, len(cs), at_once):

@@ -3,7 +3,7 @@ Measures how deep points of the skin and of the lining sit inside the sculpted t
 import sys, pickle, numpy as np
 import mouth as M
 from tailor import *
-G = pickle.load(open(HERE + "/cache/game.pkl", "rb")); h = next(p for p in G["parts"] if p["name"] == "head"); a, b = np.load(HERE + "/cache/hi_teeth.npz"), np.load(HERE + "/cache/hi_gums.npz"); low = [k for r in M.LOWER for k in r]; lo = np.isin(a["piece"], low); inn = h["v_in"] > .5; near = np.linalg.norm(h["x"] - (0, -.125, 1.655), axis=1) < .075; red = near & ~inn & (h["x"][:, 1] < -.10)
+G = pickle.load(open(os.environ.get("DRIFTER_PKL") or HERE + "/cache/game.pkl", "rb")); h = next(p for p in G["parts"] if p["name"] == "head"); a, b = np.load(HERE + "/cache/hi_teeth.npz"), np.load(HERE + "/cache/hi_gums.npz"); low = [k for r in M.LOWER for k in r]; lo = np.isin(a["piece"], low); inn = h["v_in"] > .5; near = np.linalg.norm(h["x"] - (0, -.125, 1.655), axis=1) < .075; red = near & ~inn & (h["x"][:, 1] < -.10)
 MIX = [dict(), dict(Open=1), dict(Wide=1), dict(Round=1), dict(Press=1), dict(Teeth=1), dict(Open=.5, Wide=1), dict(Open=.5, Round=1), dict(Open=1, Round=1), dict(Open=1, Wide=1), dict(Open=.4, Teeth=1), dict(Wide=1, Teeth=1), dict(Round=1, Teeth=1), dict(Press=1, Wide=.5), dict(Press=1, Round=.5)]
 bad = 0
 for m in MIX:

@@ -18,4 +18,4 @@ def mixed(G, mix):
             p = q
         P.append(p)
     return dict(G, parts=P)
-def parse(s): return {q.split("=")[0]: float(q.split("=")[1]) for q in (s or "").split(",") if "=" in q}
+def parse(s): return {q.split("=")[0]: float(q.split("=")[1]) for q in (s or "").replace(":", "=").split(",") if "=" in q}

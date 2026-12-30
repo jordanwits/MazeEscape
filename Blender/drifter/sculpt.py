@@ -54,7 +54,7 @@ class Clay:
     def snap(self, pts):
         """drop path points onto the surface"""
         return self.co[cKDTree(self.co).query(np.asarray(pts, float))[1]]
-    def crease(self, pts, width, depth, lip=0.35, sym=True, taper=(0.25, 0.35), smooth_path=True, side=None, facing=-0.1):
+    def crease(self, pts, width, depth, lip=0.35, sym=True, taper=(0.25, 0.35), smooth_path=True, side=None, facing=-0.1, even=0):
         """a fold: groove of half-width `width`, `depth` deep, with a soft raised lip either side, tapering at both ends"""
         self.recalc(); pts = np.asarray(pts, float)
         for s in ((1, -1) if sym else (1,)):
@@ -65,7 +65,11 @@ class Clay:
             q = self.snap(q); q[1:-1] = (q[:-2] + 2 * q[1:-1] + q[2:]) / 4; d, t = self.path_dist(q); end = ss(t / max(taper[0], 1e-6)) * ss((1 - t) / max(taper[1], 1e-6)); r = d / width
             bank = np.ones(len(r)) if not side else 0.5 + 0.5 * np.tanh(np.sign(self.side) * r * side * s * 2.0)     # raise one bank only
             prof = -np.exp(-(r / 0.75) ** 2) + lip * bank * np.exp(-((r - 1.9) / 0.9) ** 2)
-            w = depth * end * prof; w[d > width * 4.5] = 0; self.co += self.n * w[:, None]
+            w = depth * end * prof; w[d > width * 4.5] = 0
+            if even:      # beside a bent path the nearest point on it jumps, and the raised bank would end there in a step: level the bank out, leave the groove as it is
+                i = np.nonzero((d > width) & (d < width * 5.5))[0]; L = self.L[i]
+                for _ in range(even): w[i] += 0.6 * (L @ w - w[i])
+            self.co += self.n * w[:, None]
     def lid(self, eye, deg, upper=True, half=0.0165, x0=0.0008, reach=0.0075, r0=0.0121, sym=(1, 1)):
         """swing an eyelid round the eyeball, so it stays on the eye instead of being dragged through it"""
         for s, k in zip((1, -1), sym):

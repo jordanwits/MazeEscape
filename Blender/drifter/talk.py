@@ -23,7 +23,7 @@ class Talker:
         dip = min(before, after) - level; burst = ss((max(q["s"] for q in self.past[BACK:BACK + 4]) - (peak - 30)) / 8); dull = ss((e["low"] - e["up"] - 4) / 5)          # a sudden hole in mid-word: b, p, m close the lips, t and k (a sharp burst follows) hardly
         hole = ss((dip - 6.5 + 3 * dull) / 5) * (1 - hiss) * ss((min(before, after) - (peak - 24)) / 6); start = ss((after - level - 6) / 5) * dull * ss((level - (peak - 26)) / 6); end = ss((before - level - 6) / 5) * dull * ss((level - (peak - 28)) / 6)          # and the hum of an m at the beginning or the end
         press = max(hole * (1 - .75 * burst), start, end) * (1 - hiss); self.keep = .06 if press > .5 else self.keep - dt; press = max(press, .9 * (self.keep > 0)); v = (1 - max(press, hole)) * (1 - hiss); sh = hiss * ss((e["sh"] - e["s"] + 6) / 7)
-        t = np.array([(.80 * loud * (.36 + .64 * ah) * v + .06 * hiss) * (1 - .80 * rnd), .85 * wide * loud * v + .18 * (hiss - sh), .95 * rnd * loud * v + .60 * sh, .95 * press, .85 * hiss - .25 * sh])
+        t = np.array([(.80 * loud * (.36 + .64 * ah) * v + .06 * hiss) * (1 - .80 * rnd), .85 * wide * loud * v + .18 * (hiss - sh), min(1.35 * rnd * loud * v + .85 * sh, 1.), .95 * press, .85 * hiss - .25 * sh])
         up = np.array([.030, .040, .045, .016, .022]); dn = np.array([.050, .060, .065, .034, .045]); self.w = self.w + (t - self.w) * (1 - np.exp(-dt / np.where(t > self.w, up, dn))); self.log = dict(e, loud=loud, hiss=hiss, ah=ah, fr=fr, wide=wide, oo=oo, oh=oh, dip=dip, hole=hole, start=start, end=end, burst=burst, sh_=sh, peak=peak); o = self.w.copy(); o[[0, 1, 2, 4]] *= 1 - ss(self.w[3] / .75); return o          # pressed lips are shut: whatever else was going on fades out completely
 
 def read(f):

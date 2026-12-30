@@ -4,7 +4,9 @@ import pickle, sys, numpy as np
 from tailor import *
 import poses, fit
 from scipy.spatial import cKDTree
-ALL = fit.USE + ["stand", "carry", "reach"]
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+ALL = fit.USE + ["stand", "carry", "reach"] + ["stand:%s:%s" % (k, f) for k in ("crouch", "swing") for f in (.25, .5, .75)]          # and half way between two poses, where the shapes are only partly on
 RANK = {"eye": 0, "teeth_u": 0, "teeth_l": 0, "gums_u": 0, "gums_l": 0, "tongue": 0, "head": 1, "hand_l": 1, "hand_r": 1, "boot": 1, "sole": 1, "under": 1, "lace": 2, "jeans": 3, "hoodie": 4, "strings": 5, "jacket": 6, "buttons": 7, "hood": 8, "collar": 8, "hat": 9, "hat.tip": 9, "cuff": 10}
 SKIP = {("collar", "hood"), ("eye", "head"), ("hood", "collar"), ("collar", "hood"), ("boot", "sole"), ("sole", "boot"), ("jeans", "strings"), ("hood", "hat"), ("collar", "hat"), ("jacket", "hat"), ("hoodie", "hat")}
 def rays(X, T, N, nm, step=.004):
@@ -29,18 +31,13 @@ def pose(G, k, least=.3):
             if bad: Q.setdefault((na, nb), []).append(x[(a == i) & (b == j)])
     out = []
     for q, v in Q.items():          # the same spot is seen from several sides: count what a 4 mm lattice in space says
-        v = np.concatenate(v); c = np.unique(np.round(v / .004).astype(int), axis=0) * .004; left = np.ones(len(c), bool)
-        while left.any():
-            i = np.nonzero(left)[0][0]; grp = np.zeros(len(c), bool); grp[i] = True
-            while True:
-                n = left & (cKDTree(c[grp]).query(c)[0] < .013)
-                if n.sum() == grp.sum(): break
-                grp = n
-            left &= ~grp; ar = grp.sum() * .16
-            if ar >= least: out.append((ar, q, c[grp].mean(0)))
+        v = np.concatenate(v); c = np.unique(np.round(v / .004).astype(int), axis=0) * .004; e = cKDTree(c).query_pairs(.013 - 1e-9, output_type="ndarray"); k = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (len(c), len(c))), directed=False)[1]          # the same groups as growing them one by one, in a moment instead of minutes
+        for g in range(k.max() + 1):
+            ar = (k == g).sum() * .16
+            if ar >= least: out.append((ar, q, c[k == g].mean(0)))
     return sorted(out, key=lambda r: -r[0])
 if __name__ == "__main__":
-    a = [q for q in sys.argv[1:] if q[:2] != "--"]; kw = dict(q[2:].split("=") for q in sys.argv[1:] if q[:2] == "--"); G = pickle.load(open(kw.get("pkl", HERE + "/cache/game.pkl"), "rb")); tot = 0; n = 0
+    a = [q for q in sys.argv[1:] if q[:2] != "--"]; kw = dict(q[2:].split("=") for q in sys.argv[1:] if q[:2] == "--"); G = pickle.load(open(kw.get("pkl") or __import__("os").environ.get("DRIFTER_PKL") or HERE + "/cache/game.pkl", "rb")); tot = 0; n = 0
     for k in a or ALL:
         r = pose(G, k, float(kw.get("least", .3))); tot += sum(q[0] for q in r); n += len(r); print("%-7s %5.1f cm2 " % (k, sum(q[0] for q in r)) + "  ".join("%s>%s %.1f (%.2f %.2f %.2f)" % (q[1][0], q[1][1], q[0], *q[2]) for q in r[:7]), flush=True)
     print("ALL %.1f cm2 in %d places" % (tot, n))

@@ -1,0 +1,15 @@
+"""takes the skull and jaw with their 28 teeth out of the CC0 bundle at sculpt detail -> cache/skull_L3.npz, and one picture of them"""
+import bpy, os, sys, numpy as np, math
+SRC = "H:/Unity/Maze Escape/Blender/source_cc0/human-base-meshes/human-base-meshes-bundle-v1.4.1/human_base_meshes_bundle.blend"; HERE="H:/Unity/Maze Escape/Blender/drifter"
+bpy.ops.wm.read_factory_settings(use_empty=True)
+with bpy.data.libraries.load(SRC, link=False) as (a, b): b.objects=["Skull - Realistic"]
+sc=bpy.context.scene; o=b.objects[0]; sc.collection.objects.link(o); o.location=(0,0,0); o.hide_render=o.hide_viewport=False; o.hide_set(False); m=o.modifiers[0]; m.levels=m.render_levels=m.sculpt_levels=3; bpy.context.view_layer.update(); e=o.evaluated_get(bpy.context.evaluated_depsgraph_get()); me=e.to_mesh(); n=len(me.vertices); co=np.empty(n*3,np.float32); me.vertices.foreach_get("co",co); co=co.reshape(-1,3)*np.array(o.scale); lp=np.empty(len(me.loops),np.int32); me.loops.foreach_get("vertex_index",lp); st=np.empty(len(me.polygons),np.int32); me.polygons.foreach_get("loop_start",st); tt=np.empty(len(me.polygons),np.int32); me.polygons.foreach_get("loop_total",tt); print("L3",n,len(st),np.unique(tt))
+q=lp.reshape(-1,4) if (tt==4).all() else None; n0=len(o.data.vertices); ed=np.empty(len(o.data.edges)*2,np.int32); o.data.edges.foreach_get("vertices",ed)
+np.savez(HERE+"/cache/skull_L3.npz",co=co.astype(np.float32),quads=q,n0=n0,edges0=ed.reshape(-1,2)); print("saved",co.min(0).round(4),co.max(0).round(4))
+# picture
+sc.render.engine="CYCLES"; sc.cycles.device="CPU"; sc.cycles.samples=24; sc.cycles.use_denoising=True; sc.render.threads_mode="FIXED"; sc.render.threads=5; w=bpy.data.worlds.new("w"); sc.world=w; w.use_nodes=True; w.node_tree.nodes["Background"].inputs[0].default_value=(.35,.36,.38,1)
+mt=bpy.data.materials.new("c"); mt.use_nodes=True; mt.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value=(.55,.52,.46,1); mt.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value=.45; o.data.materials.clear(); o.data.materials.append(mt)
+for loc,en,s in (((-.35,-.5,.25),9,.18),((.5,-.3,.0),4,.2)): l=bpy.data.lights.new("l","AREA"); l.energy=en; l.size=s; lo=bpy.data.objects.new("l",l); sc.collection.objects.link(lo); lo.location=loc; from mathutils import Vector; lo.rotation_euler=(Vector((0,-.06,-.058))-Vector(loc)).to_track_quat("-Z","Y").to_euler()
+cam=bpy.data.cameras.new("c"); cam.lens=85; cam.sensor_width=36; ca=bpy.data.objects.new("c",cam); sc.collection.objects.link(ca); sc.camera=ca; sc.render.resolution_x=900; sc.render.resolution_y=560
+for nm,ang,el in (("front",0,0),("side",55,8),("below",0,-55)):
+    a=math.radians(ang); el=math.radians(el); c=Vector((0,-.045,-.058)); d=.30; ca.location=c+Vector((math.sin(a)*math.cos(el)*d,-math.cos(a)*math.cos(el)*d,math.sin(el)*d)); ca.rotation_euler=(c-ca.location).to_track_quat("-Z","Y").to_euler(); sc.render.filepath="C:/Users/jorda/AppData/Local/Temp/claude/s/993413141030/scratchpad/r/sk_%s.png"%nm; bpy.ops.render.render(write_still=True)
