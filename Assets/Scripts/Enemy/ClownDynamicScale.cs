@@ -12,11 +12,14 @@ using UnityEngine;
 ///   mesh soles (center.y - height/2), and <see cref="ClownAI"/>'s gravity/grounding keeps that capsule
 ///   bottom resting on the floor every frame, so the feet stay planted at any scale for free. The larger
 ///   collider also makes the big Clown physically fill / collide with the hallway walls.
-/// - The hunch and arm tuck are applied as ADDITIVE local-rotation deltas on the Mixamo bones AFTER the
+/// - The hunch and arm tuck are applied as ADDITIVE rotation deltas on the Mixamo bones AFTER the
 ///   Animator has run, so locomotion still plays underneath (at amount 0 the deltas are identity).
+/// - Runs before everything else that touches his pose (see the execution order): the foot scripts have to see the
+///   size this frame is drawn at, or a planted foot slides while he grows.
 /// - Scale is clamped so the head can always be ducked under the detected ceiling, guaranteeing nothing
 ///   pokes through it even mid-growth.
 /// </summary>
+[DefaultExecutionOrder(-60)]
 [DisallowMultipleComponent]
 [RequireComponent(typeof(NetworkObject))]
 public class ClownDynamicScale : NetworkBehaviour
@@ -69,7 +72,7 @@ public class ClownDynamicScale : NetworkBehaviour
     [Tooltip("Keep the head this far (m) below the detected ceiling.")]
     [SerializeField, Min(0f)] float headClearanceMargin = 0.15f;
     [Tooltip("Max head drop (m, at scale 1; scales with size) the hunch can absorb. Used to clamp scale so a fit is always possible.")]
-    [SerializeField, Min(0.05f)] float maxHunchDrop = 0.9f;
+    [SerializeField, Min(0.05f)] float maxHunchDrop = 0.47f;
     [SerializeField, Min(1)] int ceilingRayCount = 5;
     [Tooltip("Extra metres scanned above the tallest possible head.")]
     [SerializeField, Min(0.5f)] float ceilingScanExtra = 2f;
@@ -83,32 +86,26 @@ public class ClownDynamicScale : NetworkBehaviour
     [SerializeField] float bendSpine2Deg = 18f;
     [SerializeField] float bendNeckDeg = 16f;
     [SerializeField] float bendHeadDeg = 10f;
+    [Tooltip("Share of the degrees above that is ever used. He stands stooped already: beyond about 0.6 his back is his highest point and more bending no longer makes him lower. Max Hunch Drop is measured at this bend.")]
+    [SerializeField, Range(0.1f, 1f)] float maxBend = 0.6f;
     [Tooltip("Shapes how eagerly the hunch responds. The spine's bend->drop curve is convex (slow to start), "
         + "so an exponent <1 ducks sooner and guarantees the head clears the ceiling instead of skimming it.")]
     [SerializeField, Range(0.3f, 1f)] float bendResponse = 0.6f;
+    [Tooltip("From the head bone to the top of his hair, in the head bone's space. Zero = taken from the modelled pose.")]
+    [SerializeField] Vector3 crownInHead = Vector3.zero;
+    [SerializeField] string swingStateName = "Hammer Swing";
 
     [Header("Lateral squeeze (degrees at full squeeze, additive)")]
     [SerializeField] bool enableSqueeze = true;
-    [Tooltip("Local axis the shoulders/arms tuck about (mirrored for the right side).")]
-    [SerializeField] Vector3 tuckAxis = new Vector3(0f, 1f, 0f);
-    [SerializeField] float shoulderTuckDeg = 18f;
-    [SerializeField] float armTuckDeg = 35f;
+    [Tooltip("The elbows swing in to the ribs by up to this much, about the line from shoulder to hand. The hands stay where they are, on the mallet.")]
+    [SerializeField, Range(0f, 45f)] float armTuckDeg = 20f;
     [Tooltip("Extra clearance (m) beyond the scaled body radius before tucking starts.")]
     [SerializeField, Min(0f)] float sideMargin = 0.1f;
 
-    [Header("Head look-at")]
+    [Header("Head look-at (ClownHeadLook turns the head; here it is only decided at whom)")]
     [SerializeField] bool enableHeadLook = true;
     [Tooltip("Look at the nearest player within this range when not actively chasing one.")]
     [SerializeField, Min(0f)] float headLookRange = 22f;
-    [Tooltip("Max angle (deg) the head/neck may swing toward the player so it never breaks the neck.")]
-    [SerializeField, Range(0f, 90f)] float maxHeadLookAngle = 72f;
-    [Tooltip("Fraction of the turn taken by the neck before the head finishes the aim (0 = head only).")]
-    [SerializeField, Range(0f, 1f)] float neckLookShare = 0.3f;
-    [SerializeField, Min(1f)] float headLookLerpSpeed = 10f;
-    [Tooltip("Aim at the player's position plus this height (m) so the Clown looks at their head, not feet.")]
-    [SerializeField] float headLookEyeHeight = 1.5f;
-    [Tooltip("Head-bone-local axis that points out of the face. Calibrated in play mode.")]
-    [SerializeField] Vector3 headFaceAxisLocal = new Vector3(0f, 0f, 1f);
 
     [Header("Client smoothing")]
     [SerializeField, Min(1f)] float clientLerpSpeed = 14f;
@@ -138,9 +135,28 @@ public class ClownDynamicScale : NetworkBehaviour
     float _ccRadius = 0.5f;
     float _feetLocalY = -0.2193f; // capsule bottom = mesh soles, in root-local units at scale 1
     bool _bonesReady;
+    ArmChain _leftTuck, _rightTuck;
 
-    Transform _lookTarget;
-    float _lookBlend;
+    struct ArmChain
+    {
+        public Transform arm, armTwist, forearm, hand;
+        public float side; // 1 = left, -1 = right
+    }
+
+    Animator _animator;
+    int _swingStateHash;
+    float _hunchShare = 1f;
+
+    const float HunchShareSeconds = 0.2f;
+    const float SettleSeconds = 0.5f;
+    bool _settling;
+    float _settleUntil;
+
+    /// <summary>How far he is bent under a ceiling, 0 to 1, on every peer.</summary>
+    public float Hunch => _bend;
+
+    /// <summary>The player his face is turned to, on every peer; null when the clip has his head.</summary>
+    public Transform LookTarget { get; private set; }
 
     void Awake()
     {
@@ -148,6 +164,8 @@ public class ClownDynamicScale : NetworkBehaviour
             clownAI = GetComponent<ClownAI>();
         if (characterController == null)
             characterController = GetComponent<CharacterController>();
+        _animator = GetComponent<Animator>();
+        _swingStateHash = Animator.StringToHash(swingStateName);
 
         if (environmentMask == 0)
             environmentMask = DefaultEnvironmentMask();
@@ -159,6 +177,20 @@ public class ClownDynamicScale : NetworkBehaviour
         _bend = 0f;
         _squeeze = 0f;
         transform.localScale = Vector3.one * _scale;
+        if (head != null && crownInHead.sqrMagnitude < 1e-6f)
+            crownInHead = head.InverseTransformVector(
+                Vector3.up * (transform.position.y + (_feetLocalY + _ccHeight) * _scale - head.position.y));
+    }
+
+    public override void OnNetworkSpawn()
+    {
+        if (IsServer)
+            return;
+
+        // Somebody who joins in the middle of a chase sees him at his size at once instead of growing out of the floor.
+        _scale = _netScale.Value;
+        _bend = _netBend.Value;
+        _squeeze = _netSqueeze.Value;
     }
 
     /// <summary>
@@ -277,8 +309,23 @@ public class ClownDynamicScale : NetworkBehaviour
         if (rightShoulder == null && spine2 != null) rightShoulder = spine2.Find("mixamorig:RightShoulder");
         if (leftArm == null && leftShoulder != null) leftArm = leftShoulder.Find("mixamorig:LeftArm");
         if (rightArm == null && rightShoulder != null) rightArm = rightShoulder.Find("mixamorig:RightArm");
+        _leftTuck = FindArmChain(leftShoulder, leftArm, "Left", 1f);
+        _rightTuck = FindArmChain(rightShoulder, rightArm, "Right", -1f);
 
         _bonesReady = true;
+    }
+
+    static ArmChain FindArmChain(Transform shoulder, Transform arm, string sideName, float side)
+    {
+        Transform forearm = arm != null ? arm.Find("mixamorig:" + sideName + "ForeArm") : null;
+        return new ArmChain
+        {
+            arm = arm,
+            armTwist = shoulder != null ? shoulder.Find(sideName + "ArmTwist") : null,
+            forearm = forearm,
+            hand = forearm != null ? forearm.Find("mixamorig:" + sideName + "Hand") : null,
+            side = side,
+        };
     }
 
     bool HasAuthority()
@@ -294,6 +341,12 @@ public class ClownDynamicScale : NetworkBehaviour
     void Update()
     {
         EnsureBones();
+
+        if (_settling)
+        {
+            UpdateSettling();
+            return;
+        }
 
         if (HasAuthority())
         {
@@ -315,8 +368,40 @@ public class ClownDynamicScale : NetworkBehaviour
             _bend = Mathf.Lerp(_bend, _netBend.Value, k);
             _squeeze = Mathf.Lerp(_squeeze, _netSqueeze.Value, k);
 
-            _lookTarget = ResolveNetworkedLookTarget(_netLookTargetId.Value);
+            LookTarget = ResolveNetworkedLookTarget(_netLookTargetId.Value);
         }
+    }
+
+    /// <summary>
+    /// He died, on this peer: his size stays what it is, while hunch, tuck and gaze let go of him as he falls. Then this
+    /// component switches itself off. Works for itself on every peer.
+    /// </summary>
+    public void Settle()
+    {
+        _settling = true;
+        _settleUntil = Time.time + SettleSeconds;
+        LookTarget = null;
+    }
+
+    void UpdateSettling()
+    {
+        bool authority = HasAuthority();
+        if (!authority)
+            _scale = Mathf.Lerp(_scale, _netScale.Value, 1f - Mathf.Exp(-clientLerpSpeed * Time.deltaTime));
+        _bend = Mathf.SmoothDamp(_bend, 0f, ref _bendVel, bendSmoothTime * 0.7f);
+        _squeeze = Mathf.SmoothDamp(_squeeze, 0f, ref _squeezeVel, bendSmoothTime * 0.7f);
+
+        bool done = Time.time >= _settleUntil;
+        if (done)
+            _bend = _squeeze = 0f;
+        if (authority && IsSpawned && IsServer)
+        {
+            PushNetworkVars();
+            if (_netLookTargetId.Value != NoLookTarget)
+                _netLookTargetId.Value = NoLookTarget;
+        }
+        if (done)
+            enabled = false;
     }
 
     /// <summary>Authority side: pick the player to look at and stash its NetworkObjectId for clients.</summary>
@@ -324,16 +409,16 @@ public class ClownDynamicScale : NetworkBehaviour
     {
         if (!enableHeadLook)
         {
-            _lookTarget = null;
+            LookTarget = null;
             return;
         }
 
-        _lookTarget = clownAI != null ? clownAI.GetLookAtPlayer(headLookRange) : null;
+        LookTarget = clownAI != null ? clownAI.GetLookAtPlayer(headLookRange) : null;
 
         ulong id = NoLookTarget;
-        if (_lookTarget != null)
+        if (LookTarget != null)
         {
-            NetworkObject no = _lookTarget.GetComponentInParent<NetworkObject>();
+            NetworkObject no = LookTarget.GetComponentInParent<NetworkObject>();
             if (no != null && no.IsSpawned)
                 id = no.NetworkObjectId;
         }
@@ -387,7 +472,7 @@ public class ClownDynamicScale : NetworkBehaviour
             float needLower = uprightHead - allowed;
             float linearBend = bendCapacity > 0.0001f ? Mathf.Clamp01(needLower / bendCapacity) : 0f;
             // Counter the spine's convex bend->drop curve so even a small required duck lowers the head enough.
-            targetBend = bendResponse < 0.999f ? Mathf.Pow(linearBend, bendResponse) : linearBend;
+            targetBend = maxBend * (bendResponse < 0.999f ? Mathf.Pow(linearBend, bendResponse) : linearBend);
         }
         else
         {
@@ -480,84 +565,85 @@ public class ClownDynamicScale : NetworkBehaviour
         ApplyCollisionRadius();
         ApplyCollisionHeight();
 
-        if (enableHunch && _bend > 0.0001f)
+        _hunchShare = Mathf.MoveTowards(_hunchShare, HunchShareInSwing(), Time.deltaTime / HunchShareSeconds);
+        float bend = _bend * _hunchShare;
+        if (enableHunch && bend > 0.0001f)
         {
-            ApplyBoneBend(spine, bendSpineDeg);
-            ApplyBoneBend(spine1, bendSpine1Deg);
-            ApplyBoneBend(spine2, bendSpine2Deg);
-            ApplyBoneBend(neck, bendNeckDeg);
-            ApplyBoneBend(head, bendHeadDeg);
+            ApplyBoneBend(spine, bendSpineDeg * bend);
+            ApplyBoneBend(spine1, bendSpine1Deg * bend);
+            ApplyBoneBend(spine2, bendSpine2Deg * bend);
+            ApplyBoneBend(neck, bendNeckDeg * bend);
+            ApplyBoneBend(head, bendHeadDeg * bend);
         }
 
         if (enableSqueeze && _squeeze > 0.0001f)
         {
-            ApplyBoneTuck(leftShoulder, shoulderTuckDeg, 1f);
-            ApplyBoneTuck(rightShoulder, shoulderTuckDeg, -1f);
-            ApplyBoneTuck(leftArm, armTuckDeg, 1f);
-            ApplyBoneTuck(rightArm, armTuckDeg, -1f);
+            ApplyTuck(_leftTuck);
+            ApplyTuck(_rightTuck);
         }
-
-        // Head look-at runs LAST so it aims from the final hunched pose.
-        UpdateHeadLook();
-    }
-
-    void UpdateHeadLook()
-    {
-        if (!enableHeadLook || head == null)
-            return;
-
-        float targetBlend = _lookTarget != null ? 1f : 0f;
-        float k = 1f - Mathf.Exp(-headLookLerpSpeed * Time.deltaTime);
-        _lookBlend = Mathf.Lerp(_lookBlend, targetBlend, k);
-        if (_lookBlend < 0.001f || _lookTarget == null)
-            return;
-
-        Vector3 targetPoint = _lookTarget.position + Vector3.up * headLookEyeHeight;
-
-        // Distribute the turn: the neck takes a share first, then the head finishes the aim.
-        if (neck != null && neckLookShare > 0.001f)
-        {
-            Quaternion neckAim = AimDelta(neck, targetPoint, maxHeadLookAngle);
-            neck.rotation = Quaternion.Slerp(Quaternion.identity, neckAim, neckLookShare * _lookBlend) * neck.rotation;
-        }
-
-        Quaternion headAim = AimDelta(head, targetPoint, maxHeadLookAngle);
-        head.rotation = Quaternion.Slerp(Quaternion.identity, headAim, _lookBlend) * head.rotation;
     }
 
     /// <summary>
-    /// World-space rotation that turns <paramref name="bone"/>'s face (its <see cref="headFaceAxisLocal"/>
-    /// direction) toward <paramref name="targetPoint"/>, clamped to <paramref name="maxDeg"/>.
+    /// The swing clip stretches him and then stoops him low. All of the hunch on top of that would bring the mallet down on
+    /// his own feet, none of it would put his head through the ceiling: he gets what the clip leaves over. Read off the
+    /// Animator, whose state is replicated, so it is in step with the blow on every peer.
     /// </summary>
-    Quaternion AimDelta(Transform bone, Vector3 targetPoint, float maxDeg)
+    float HunchShareInSwing()
     {
-        Vector3 worldFace = bone.rotation * headFaceAxisLocal;
-        Vector3 desired = targetPoint - bone.position;
-        if (worldFace.sqrMagnitude < 1e-6f || desired.sqrMagnitude < 1e-4f)
-            return Quaternion.identity;
+        if (_animator == null || head == null)
+            return 1f;
 
-        Quaternion delta = Quaternion.FromToRotation(worldFace.normalized, desired.normalized);
-        delta.ToAngleAxis(out float angle, out Vector3 axis);
-        if (axis.sqrMagnitude < 1e-6f || float.IsNaN(axis.x) || float.IsInfinity(axis.x))
-            return Quaternion.identity;
-        if (angle > 180f)
-            angle -= 360f;
-        angle = Mathf.Clamp(angle, -maxDeg, maxDeg);
-        return Quaternion.AngleAxis(angle, axis);
+        AnimatorStateInfo state = _animator.GetCurrentAnimatorStateInfo(0);
+        if (_animator.IsInTransition(0))
+            state = _animator.GetNextAnimatorStateInfo(0);
+        if (state.shortNameHash != _swingStateHash)
+            return 1f;
+
+        // Both at scale 1: what the hunch takes off him, and how far below his full height the clip has him already.
+        float wanted = maxHunchDrop * Mathf.Pow(Mathf.Clamp01(_bend / maxBend), 1f / bendResponse);
+        Vector3 crown = head.TransformVector(crownInHead);
+        float top = head.position.y + 0.5f * (crown.y + crown.magnitude); // his head is a ball, not a stick
+        float stoop = _ccHeight + _feetLocalY - (top - transform.position.y) / _scale;
+        return Mathf.Pow(Mathf.Clamp01(1f - stoop / Mathf.Max(0.01f, wanted)), bendResponse);
     }
 
     void ApplyBoneBend(Transform bone, float degrees)
     {
         if (bone == null || Mathf.Abs(degrees) < 0.001f)
             return;
-        bone.localRotation = bone.localRotation * Quaternion.AngleAxis(degrees * _bend, bendAxis);
+        bone.localRotation = bone.localRotation * Quaternion.AngleAxis(degrees, bendAxis);
     }
 
-    void ApplyBoneTuck(Transform bone, float degrees, float sideSign)
+    /// <summary>
+    /// Makes one side of him narrower: the elbow swings in, the hand stays where the clip has it. Both hands hold the
+    /// mallet, so arms that turned inwards as a whole would pull the grip apart, and the left one, put back onto it, would
+    /// stick out further than before.
+    /// </summary>
+    void ApplyTuck(in ArmChain a)
     {
-        if (bone == null || Mathf.Abs(degrees) < 0.001f)
+        if (a.hand == null)
             return;
-        bone.localRotation = bone.localRotation * Quaternion.AngleAxis(degrees * _squeeze * sideSign, tuckAxis);
+
+        Vector3 upper = a.forearm.position - a.arm.position;
+        Vector3 toHand = a.hand.position - a.arm.position;
+        Vector3 elbow = Vector3.ProjectOnPlane(upper, toHand);
+        // In, and a little down and back, as elbows hang.
+        Vector3 inwards = Vector3.ProjectOnPlane(
+            transform.right * a.side - (transform.up + transform.forward) * 0.3f, toHand);
+        // The straighter the arm, the less there is to swing in, and the less it says where the elbow points. One that
+        // points the opposite way could come round on either side and would jump from one to the other: it stays.
+        float degrees = armTuckDeg * _squeeze
+            * Mathf.Clamp01(elbow.magnitude / (0.2f * upper.magnitude))
+            * Mathf.Clamp01(inwards.magnitude / 0.5f)
+            * Mathf.Clamp01((180f - Vector3.Angle(elbow, inwards)) / 60f);
+        Quaternion turn = Quaternion.FromToRotation(elbow, Vector3.RotateTowards(elbow, inwards, degrees * Mathf.Deg2Rad, 0f));
+
+        Quaternion handRotation = a.hand.rotation;
+        a.arm.rotation = turn * a.arm.rotation;
+        // Carries the skin of the shoulder. It is a sibling of the arm, so it has to be turned along with it.
+        if (a.armTwist != null)
+            a.armTwist.rotation = turn * a.armTwist.rotation;
+        a.hand.rotation = handRotation;
     }
 
 #if UNITY_EDITOR

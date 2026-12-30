@@ -132,7 +132,7 @@ public class ClownHealth : MonoBehaviour
 
         // The AI decides the reaction (he turns on whoever hit him) — the damage itself always lands.
         if (clownAI != null)
-            clownAI.OnDamageTaken(fromPlayerMelee, attacker, attackerHealth);
+            clownAI.OnDamageTaken(amount, fromPlayerMelee, attacker, attackerHealth);
 
         return true;
     }

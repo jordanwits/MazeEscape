@@ -154,30 +154,69 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     [SerializeField] float patrolRepathCooldown = 0.9f;
     [SerializeField] float investigationArrivalDistance = 1.2f;
     [SerializeField] float investigationLingerSeconds = 10f;
+    [Tooltip("While searching a spot he stands and looks around for this long before walking to the next one (match the Search clip).")]
+    [SerializeField, Min(0f)] float investigationLookSeconds = 6f;
+    [Tooltip("A look around is not started with less than this left of the search.")]
+    [SerializeField, Min(0f)] float investigationMinLookSeconds = 1.5f;
     [SerializeField] float investigationSearchRadius = 3.5f;
     [SerializeField] float investigationSearchMinWaypointDistance = 1.2f;
     [SerializeField] int investigationSearchSampleAttempts = 10;
     [SerializeField] float chaseLoseLineOfSightSeconds = 2f;
 
+    [Header("Flashbang")]
+    [Tooltip("He stands and reels from the flash for this long before he starts to stumble around (match the Flash clip).")]
+    [SerializeField, Min(0f)] float flashRecoilSeconds = 1f;
+    [Tooltip("Fastest he turns while he gropes about blind (degrees per second). Faster than this his feet cannot follow.")]
+    [SerializeField, Min(10f)] float blindTurnSpeed = 75f;
+
     [Header("Animator")]
     [SerializeField] string speedParameter = "Speed";
     [SerializeField] string groundedParameter = "Grounded";
     [SerializeField] string verticalVelocityParameter = "VerticalVelocity";
+    [Tooltip("Bool, true while a flashbang has him blind.")]
+    [SerializeField] string blindedBoolParameter = "Blinded";
+    [Tooltip("Bool, true for the first moment of a flash (the recoil), then the stumble takes over.")]
+    [SerializeField] string reelingBoolParameter = "Reeling";
+    [Tooltip("Bool, true while he stands and looks around for someone he lost or heard.")]
+    [SerializeField] string searchingBoolParameter = "Searching";
+    [Tooltip("Bool, true while he stands over his prey and laughs because he cannot swing yet.")]
+    [SerializeField] string laughingBoolParameter = "Laughing";
+    [Tooltip("Trigger, a jerk of the upper body when a weapon hits him.")]
+    [SerializeField] string flinchTriggerParameter = "Flinch";
+    [Tooltip("Float, playback speed of the walking states: his real speed over the speed the clip shows at his size, so the feet stay on the floor.")]
+    [SerializeField] string gaitRateParameter = "GaitRate";
+    [Tooltip("GaitRate stays within these. Outside of them the feet slide a little instead of crawling or whirring.")]
+    [SerializeField] Vector2 gaitRateLimits = new Vector2(0.45f, 1.35f);
+    [Tooltip("Speeds (m/s) the patrol, chase and stumble clips are animated at, at scale 1.")]
+    [SerializeField, Min(0.1f)] float walkClipSpeed = 2.2f;
+    [SerializeField, Min(0.1f)] float runClipSpeed = 4f;
+    [SerializeField, Min(0.1f)] float staggerClipSpeed = 1f;
+    [Tooltip("Speed parameter at which he purely patrols (x) and purely chases (y). In between the two clips are blended in step. Written by ClownModelSetup, as are the lengths of both clips in seconds below.")]
+    [SerializeField] Vector2 moveBlendSpeeds = new Vector2(0.55f, 1f);
+    [SerializeField] Vector2 moveClipSeconds = new Vector2(1.733f, 1.467f);
+    [SerializeField] string staggerStateName = "Stagger";
+    [Tooltip("Length of the Laugh clip. He laughs at most once after each swing, and stops the moment he can do something.")]
+    [SerializeField, Min(0f)] float laughSeconds = 3f;
+    [Tooltip("He does not start to laugh with less than this left before he may swing again.")]
+    [SerializeField, Min(0f)] float laughMinSeconds = 1.5f;
+    [Tooltip("Hits below this many points do not make him flinch (the burning of a flare ticks in fives).")]
+    [SerializeField, Min(0f)] float flinchMinDamage = 20f;
+    [SerializeField, Min(0f)] float flinchMinInterval = 0.5f;
     [Tooltip("Use actual horizontal move speed for the blend tree (matches feet). 0 = instant; higher = less flicker between idle and move.")]
     [SerializeField] float animatorSpeedLerp = 12f;
     [Tooltip("Below this normalized speed, treat movement as idle to avoid idle/walk chatter.")]
     [SerializeField] float idleSpeedDeadZone = 0.08f;
 
     [Header("Audio")]
-    [Tooltip("Clown footstep clips. One is picked at random per step (no immediate repeat). Trigger timing uses the walk/run animation phases.")]
+    [Tooltip("Clown footstep clips. One is picked at random per step (no immediate repeat). Trigger timing uses the step phases below.")]
     [SerializeField] AudioClip[] clownFootstepClips;
     [SerializeField, Range(0f, 1f)] float clownFootstepVolume = 0.45f;
     [SerializeField] AudioSource clownFootstepAudioSource;
     [SerializeField] float clownMinFootstepMoveSpeed = 0.2f;
-    [Tooltip("Normalized animation times where walk footsteps should fire (x and y in 0-1).")]
-    [SerializeField] Vector2 clownWalkFootstepPhases = new Vector2(0.13f, 0.63f);
-    [Tooltip("Normalized animation times where run footsteps should fire (x and y in 0-1).")]
-    [SerializeField] Vector2 clownRunFootstepPhases = new Vector2(0.1f, 0.6f);
+    [Tooltip("When in each clip (0-1) a foot comes down. Written by ClownModelSetup from the clips themselves.")]
+    [SerializeField] float[] walkStepPhases = { 0.13f, 0.63f };
+    [SerializeField] float[] runStepPhases = { 0.1f, 0.6f };
+    [SerializeField] float[] staggerStepPhases = { 0.1f, 0.35f, 0.6f, 0.85f };
 
     /// <summary>Which Clown voice clip a (networked) observer should play — sent over the wire as a byte.</summary>
     public enum ClownVoice : byte { PatrolLaughA, PatrolLaughB, ChaseLaugh }
@@ -201,7 +240,7 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     [Tooltip("Index of the hammer-carry layer, force-cleared on death so the arms stop holding the hammer "
         + "pose over the collapse. -1 disables the clear.")]
     [SerializeField] int hammerCarryLayerIndex = 1;
-    [Tooltip("Optional; disabled on death so the corpse stops growing/hunching toward its last target.")]
+    [Tooltip("Optional; told to settle on death so the corpse stops growing/hunching toward its last target.")]
     [SerializeField] ClownDynamicScale dynamicScale;
 
     [Header("Hammer swing attack")]
@@ -272,7 +311,14 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     bool _hasVerticalVelocityParameter = true;
     bool _loggedMissingAnimatorParams;
     bool _hasSwingTriggerParameter;
+    bool _hasBlindedParameter;
+    bool _hasReelingParameter;
+    bool _hasSearchingParameter;
+    bool _hasLaughingParameter;
+    bool _hasFlinchTriggerParameter;
+    bool _hasGaitRateParameter;
     int _swingStateHash;
+    int _staggerStateHash;
 
     float _attackStartedTime;
     bool _hammerHitDone;
@@ -287,6 +333,10 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     // Whoever hit him during a swing; becomes his target when the swing ends (see OnDamageTaken).
     PlayerHealth _pendingAttacker;
     float _suppressAttackAndChaseUntil;
+    float _flashRecoilUntil = float.NegativeInfinity;
+    bool _mayLaugh;
+    float _laughUntil = float.NegativeInfinity;
+    float _nextFlinchTime;
 
     const string EnemyLayerName = "Enemy";
     const string JailorLayerName = "Jailor";
@@ -331,6 +381,7 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     float _investigationSpeedOverride;
     bool _isLingerAtInvestigationPoint;
     float _investigationLingerEndTime;
+    float _investigationLookUntil = float.NegativeInfinity;
     bool _hasInvestigationSearchDestination;
     Vector3 _investigationSearchDestination;
     float _chaseLineOfSightLostSince = -1f;
@@ -414,6 +465,7 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         _hasInvestigationPoint = false;
         _isLingerAtInvestigationPoint = false;
         _investigationLingerEndTime = 0f;
+        _investigationLookUntil = float.NegativeInfinity;
         _hasInvestigationSearchDestination = false;
         _investigationSearchDestination = Vector3.zero;
     }
@@ -597,7 +649,14 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         _hasGroundedParameter = HasAnimatorParameter(groundedParameter, AnimatorControllerParameterType.Bool);
         _hasVerticalVelocityParameter = HasAnimatorParameter(verticalVelocityParameter, AnimatorControllerParameterType.Float);
         _hasSwingTriggerParameter = HasAnimatorParameter(swingTriggerParameter, AnimatorControllerParameterType.Trigger);
+        _hasBlindedParameter = HasAnimatorParameter(blindedBoolParameter, AnimatorControllerParameterType.Bool);
+        _hasReelingParameter = HasAnimatorParameter(reelingBoolParameter, AnimatorControllerParameterType.Bool);
+        _hasSearchingParameter = HasAnimatorParameter(searchingBoolParameter, AnimatorControllerParameterType.Bool);
+        _hasLaughingParameter = HasAnimatorParameter(laughingBoolParameter, AnimatorControllerParameterType.Bool);
+        _hasFlinchTriggerParameter = HasAnimatorParameter(flinchTriggerParameter, AnimatorControllerParameterType.Trigger);
+        _hasGaitRateParameter = HasAnimatorParameter(gaitRateParameter, AnimatorControllerParameterType.Float);
         _swingStateHash = Animator.StringToHash(swingStateName);
+        _staggerStateHash = Animator.StringToHash(staggerStateName);
     }
 
     bool HasAnimatorParameter(string parameterName, AnimatorControllerParameterType parameterType)
@@ -785,9 +844,7 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     {
         if (clownFootstepAudioSource == null || characterController == null || animator == null)
             return;
-        if (_state == ClownState.Attacking)
-            return;
-        if (_state == ClownState.Idle)
+        if (_state == ClownState.Attacking || _state == ClownState.Idle)
         {
             _hasFootstepAnimSample = false;
             return;
@@ -808,6 +865,12 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         AnimatorStateInfo stateInfo = animator.GetCurrentAnimatorStateInfo(0);
         int stateHash = stateInfo.shortNameHash;
         float normalizedTime = stateInfo.normalizedTime;
+        if (stateHash == _swingStateHash)
+        {
+            // Setting off while the swing still blends out: the step phases below belong to other clips.
+            _hasFootstepAnimSample = false;
+            return;
+        }
 
         if (!_hasFootstepAnimSample || stateHash != _lastFootstepAnimStateHash)
         {
@@ -817,12 +880,9 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             return;
         }
 
-        bool isRunningStep = _intendedMoveSpeed > walkSpeed + 0.05f;
-        Vector2 phases = isRunningStep ? clownRunFootstepPhases : clownWalkFootstepPhases;
-
-        bool hitFirst = DidCrossFootstepPhase(_lastFootstepAnimNormalizedTime, normalizedTime, phases.x);
-        bool hitSecond = DidCrossFootstepPhase(_lastFootstepAnimNormalizedTime, normalizedTime, phases.y);
-        bool shouldPlay = hitFirst || hitSecond;
+        bool shouldPlay = false;
+        foreach (float phase in ResolveStepPhases(stateHash))
+            shouldPlay |= DidCrossFootstepPhase(_lastFootstepAnimNormalizedTime, normalizedTime, phase);
 
         _lastFootstepAnimStateHash = stateHash;
         _lastFootstepAnimNormalizedTime = normalizedTime;
@@ -830,6 +890,25 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             return;
 
         NotifyFootstepSfx();
+    }
+
+    /// <summary>Foot-down times of the clip that is actually playing.</summary>
+    float[] ResolveStepPhases(int stateHash)
+    {
+        if (stateHash == _staggerStateHash)
+            return staggerStepPhases;
+        return RunShare > 0.5f ? runStepPhases : walkStepPhases;
+    }
+
+    /// <summary>How much of the chase clip the move state shows right now, 0 = pure patrol.</summary>
+    float RunShare => Mathf.InverseLerp(moveBlendSpeeds.x, moveBlendSpeeds.y, _smoothedAnimSpeed);
+
+    /// <summary>Ground speed of the blended patrol and chase clips at scale 1. Unity blends both their strides and
+    /// their lengths.</summary>
+    float MoveClipSpeed()
+    {
+        float meters = Mathf.Lerp(walkClipSpeed * moveClipSeconds.x, runClipSpeed * moveClipSeconds.y, RunShare);
+        return meters / Mathf.Max(0.1f, Mathf.Lerp(moveClipSeconds.x, moveClipSeconds.y, RunShare));
     }
 
     static bool DidCrossFootstepPhase(float previousNormalizedTime, float currentNormalizedTime, float phase)
@@ -1505,11 +1584,15 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
 
     /// <summary>
     /// The player the Clown should visually fixate on: the active chase target if any, otherwise the
-    /// nearest live, non-sealed player within <paramref name="maxRange"/>. Returns null if none.
-    /// <see cref="ClownDynamicScale"/> uses this to aim the head.
+    /// nearest live, non-sealed player within <paramref name="maxRange"/>. Returns null if none, and while the clip
+    /// needs his head: a blind clown sees nobody, and one who is looking around has not found anybody yet.
+    /// <see cref="ClownDynamicScale"/> replicates the answer, <see cref="ClownHeadLook"/> aims the head at it.
     /// </summary>
     public Transform GetLookAtPlayer(float maxRange)
     {
+        if (_state == ClownState.Dead || IsBlinded || IsLookingAround)
+            return null;
+
         if (_target != null && _targetHealth != null && !_targetHealth.IsDead && !ShouldIgnorePlayer(_targetHealth))
             return _target;
 
@@ -1911,12 +1994,20 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     /// Called by <see cref="ClownHealth.TakeDamage"/> on the authority for every hit that does NOT kill him.
     /// The pool decides whether he dies; this decides only how he answers — and the Clown's answer is simply
     /// that he turns on whoever hit him. He has no poise/stagger meter (that is the Severance guard's system):
-    /// hitting him never interrupts a swing, it just guarantees you have his attention.
+    /// hitting him never interrupts a swing, it just guarantees you have his attention. The flinch is only looks.
     /// </summary>
-    public void OnDamageTaken(bool fromPlayerMelee, Transform attacker, PlayerHealth attackerHealth)
+    public void OnDamageTaken(float amount, bool fromPlayerMelee, Transform attacker, PlayerHealth attackerHealth)
     {
         if (_state == ClownState.Dead)
             return;
+
+        // Not while the mallet is on its way down: the jerk would carry it past the place where it has to land.
+        bool swingComing = _state == ClownState.Attacking && !_hammerHitDone;
+        if (_hasFlinchTriggerParameter && !swingComing && amount >= flinchMinDamage && Time.time >= _nextFlinchTime)
+        {
+            _nextFlinchTime = Time.time + flinchMinInterval;
+            FireAnimatorTrigger(flinchTriggerParameter);
+        }
 
         if (attackerHealth == null || attackerHealth.IsDead || ShouldIgnorePlayer(attackerHealth))
             return;
@@ -1981,11 +2072,12 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         _verticalVelocity = Vector3.zero;
 
         // Stop resizing the body — otherwise the corpse keeps swelling/shrinking toward wherever its last
-        // target went, and the capsule caps fight the collider teardown below.
+        // target went, and the capsule caps fight the collider teardown below. It lets go of hunch, tuck and gaze
+        // within half a second and then switches itself off; the other scripts that pose him watch IsDead.
         if (dynamicScale == null)
             dynamicScale = GetComponent<ClownDynamicScale>();
         if (dynamicScale != null)
-            dynamicScale.enabled = false;
+            dynamicScale.Settle();
 
         if (animator != null)
         {
@@ -1994,8 +2086,22 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             if (hammerCarryLayerIndex > 0 && hammerCarryLayerIndex < animator.layerCount)
                 animator.SetLayerWeight(hammerCarryLayerIndex, 0f);
 
+            // Nothing writes these once he is dead: one that stayed true, or a trigger that was not used up yet, would
+            // take the corpse out of the Death state again.
             if (_hasSpeedParameter)
                 animator.SetFloat(speedParameter, 0f);
+            if (_hasBlindedParameter)
+                animator.SetBool(blindedBoolParameter, false);
+            if (_hasReelingParameter)
+                animator.SetBool(reelingBoolParameter, false);
+            if (_hasSearchingParameter)
+                animator.SetBool(searchingBoolParameter, false);
+            if (_hasLaughingParameter)
+                animator.SetBool(laughingBoolParameter, false);
+            if (_hasSwingTriggerParameter)
+                ClearAnimatorTrigger(swingTriggerParameter);
+            if (_hasFlinchTriggerParameter)
+                ClearAnimatorTrigger(flinchTriggerParameter);
 
             if (!IsNetworkClient)
                 animator.CrossFadeInFixedTime(deathStateName, deathCrossfadeDuration, 0, 0f);
@@ -2087,22 +2193,28 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         // the instant LookRotation was a visible pop on the frame the swing began (the "glitch"). The Clown was
         // already facing the player from the chase, so it only needs to track them from its current heading.
 
-        // Triggers must route through the NetworkAnimator to replicate; fall back to the local animator offline.
-        if (_hasSwingTriggerParameter && animator != null)
-        {
-            bool fired = _networkObject != null
-                && _networkObject.IsSpawned
-                && _networkClownAvatar != null
-                && _networkClownAvatar.TryServerSetAnimatorTrigger(swingTriggerParameter);
-            if (!fired)
-                animator.SetTrigger(swingTriggerParameter);
-        }
+        if (_hasSwingTriggerParameter)
+            FireAnimatorTrigger(swingTriggerParameter);
 
         // NetworkAnimator replicates parameter state but NOT one-shot triggers, so a client that joins
         // mid-swing would see an idle Clown. Record the swing animation so the late-join path in
         // NetworkClownAvatar can Play() the right state at the right normalized time.
         if (_networkObject != null && _networkObject.IsSpawned && _networkClownAvatar != null)
             _networkClownAvatar.ServerMarkAttackAnimationStarted(_swingStateHash, swingClipDurationFallback);
+    }
+
+    /// <summary>Triggers must route through the NetworkAnimator to replicate; offline they go to the local animator.</summary>
+    void FireAnimatorTrigger(string trigger)
+    {
+        if (_networkClownAvatar == null || !_networkClownAvatar.TryServerSetAnimatorTrigger(trigger))
+            animator.SetTrigger(trigger);
+    }
+
+    /// <summary>Takes back a trigger the animator has not acted on yet.</summary>
+    void ClearAnimatorTrigger(string trigger)
+    {
+        if (_networkClownAvatar == null || !_networkClownAvatar.TryServerResetAnimatorTrigger(trigger))
+            animator.ResetTrigger(trigger);
     }
 
     /// <summary>
@@ -2143,16 +2255,8 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         _attackTargetRagdoll = null;
         _attackTargetNetRagdoll = null;
 
-        // Triggers must route through the NetworkAnimator to replicate; fall back to the local animator offline.
-        if (_hasSwingTriggerParameter && animator != null)
-        {
-            bool fired = _networkObject != null
-                && _networkObject.IsSpawned
-                && _networkClownAvatar != null
-                && _networkClownAvatar.TryServerSetAnimatorTrigger(swingTriggerParameter);
-            if (!fired)
-                animator.SetTrigger(swingTriggerParameter);
-        }
+        if (_hasSwingTriggerParameter)
+            FireAnimatorTrigger(swingTriggerParameter);
 
         // Record the swing so a client joining mid-swing can Play() the right state at the right time.
         if (_networkObject != null && _networkObject.IsSpawned && _networkClownAvatar != null)
@@ -2512,9 +2616,15 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     /// <summary>One frame of the flashbang stumble — movement, footsteps and animator only.</summary>
     void UpdateBlindWander()
     {
-        Vector3 wander = _blindEffect != null
-            ? _blindEffect.TickWanderVelocity(transform, patrolSpeed)
-            : Vector3.zero;
+        // The flash itself stops him dead: he reels on the spot first, then gropes his way around.
+        Vector3 wander = Vector3.zero;
+        if (_blindEffect != null && Time.time >= _flashRecoilUntil)
+        {
+            Quaternion before = transform.rotation;
+            float speed = _blindEffect.TickWanderVelocity(transform, patrolSpeed).magnitude;
+            transform.rotation = Quaternion.RotateTowards(before, transform.rotation, blindTurnSpeed * Time.deltaTime);
+            wander = transform.forward * speed;
+        }
         _intendedMoveSpeed = wander.magnitude;
         ApplyMovement(wander);
         HandleClownFootsteps();
@@ -2532,6 +2642,10 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
 
         if (_state == ClownState.Attacking)
             EndSwing();
+        // Flashed in the very frame he struck out: without this the swing would still start, blind or right after.
+        if (_hasSwingTriggerParameter)
+            ClearAnimatorTrigger(swingTriggerParameter);
+        _flashRecoilUntil = Time.time + Mathf.Max(0f, flashRecoilSeconds);
 
         ClearTarget();
         _hasInvestigationPoint = false;
@@ -2563,6 +2677,7 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             ClearTarget();
 
         _state = ClownState.Chase;
+        _mayLaugh = true;
 
         if (navMeshAgent != null && navMeshAgent.isOnNavMesh)
             navMeshAgent.isStopped = false;
@@ -2707,6 +2822,24 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         EnterInvestigating();
     }
 
+    /// <summary>Standing still and searching with his eyes; false the moment anything else takes him over.</summary>
+    bool IsLookingAround =>
+        _state == ClownState.Investigating
+        && _hasInvestigationPoint
+        && _isLingerAtInvestigationPoint
+        && Time.time < _investigationLookUntil;
+
+    /// <summary>Starts a look around if enough of the search is left to be worth stopping for.</summary>
+    bool TryBeginLookingAround()
+    {
+        float until = Mathf.Min(Time.time + investigationLookSeconds, _investigationLingerEndTime);
+        if (until - Time.time < Mathf.Max(0.1f, investigationMinLookSeconds))
+            return false;
+
+        _investigationLookUntil = until;
+        return true;
+    }
+
     void EnterInvestigating()
     {
         if (_state != ClownState.Investigating)
@@ -2747,9 +2880,22 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
                 _isLingerAtInvestigationPoint = false;
                 _hasInvestigationPoint = false;
                 _hasInvestigationSearchDestination = false;
+                _investigationLookUntil = float.NegativeInfinity;
                 EnterPatrol();
                 return Vector3.zero;
             }
+
+            // Stands and looks around, then moves on to another corner of the search area and looks again.
+            if (IsLookingAround)
+            {
+                navMeshAgent.isStopped = true;
+                _intendedMoveSpeed = 0f;
+                return Vector3.zero;
+            }
+
+            // Shorter than the arrival test below: with the approach's stopping distance the agent brakes before
+            // it ever counts as arrived, and he would stand at the first search point for the whole search.
+            navMeshAgent.stoppingDistance = Mathf.Max(0.2f, patrolArrivalDistance * 0.5f);
 
             if (!_hasInvestigationSearchDestination)
             {
@@ -2765,6 +2911,15 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
                     || navMeshAgent.pathStatus == NavMeshPathStatus.PathPartial
                     || navMeshAgent.remainingDistance <= Mathf.Max(0.4f, patrolArrivalDistance * 0.8f)))
             {
+                if (TryBeginLookingAround())
+                {
+                    _hasInvestigationSearchDestination = false;
+                    navMeshAgent.isStopped = true;
+                    navMeshAgent.ResetPath();
+                    _intendedMoveSpeed = 0f;
+                    return Vector3.zero;
+                }
+
                 if (TryPickInvestigationSearchDestination(out Vector3 nextSearchPoint))
                 {
                     _investigationSearchDestination = nextSearchPoint;
@@ -2819,6 +2974,7 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             _isLingerAtInvestigationPoint = true;
             _investigationLingerEndTime = Time.time + Mathf.Max(0f, investigationLingerSeconds);
             _investigationSpeedOverride = 0f; // arrived; linger/search at normal patrol speed
+            TryBeginLookingAround();
             navMeshAgent.isStopped = true;
             navMeshAgent.ResetPath();
             return Vector3.zero;
@@ -3030,14 +3186,12 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         if (_state == ClownState.Idle)
             horizontal = 0f;
 
-        float targetNormalized = runSpeed > 0.001f ? Mathf.Clamp01(horizontal / runSpeed) : 0f;
+        // Grown, the same speed is a slower gait for him: legs twice as long walk at the root of two times the speed.
+        // At full size his chase is all but a giant's patrol, and that is the clip he has to show.
+        float gaitSpeed = horizontal / Mathf.Sqrt(Mathf.Max(0.01f, transform.lossyScale.y));
+        float targetNormalized = runSpeed > 0.001f ? Mathf.Clamp01(gaitSpeed / runSpeed) : 0f;
         if (targetNormalized < idleSpeedDeadZone)
             targetNormalized = 0f;
-        if (alwaysRunWhenChasing
-            && _state == ClownState.Chase
-            && _targetHealth != null
-            && targetNormalized > 0.08f)
-            targetNormalized = 1f;
 
         if (animatorSpeedLerp <= 0f)
             _smoothedAnimSpeed = targetNormalized;
@@ -3050,6 +3204,60 @@ public class ClownAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         animator.SetFloat(speedParameter, _smoothedAnimSpeed);
         animator.SetBool(groundedParameter, characterController != null && characterController.isGrounded);
         animator.SetFloat(verticalVelocityParameter, _verticalVelocity.y);
+        UpdateActionAnimatorParameters(horizontal);
+    }
+
+    /// <summary>
+    /// Everything below is read off the current state each frame rather than set at the start and end of an action,
+    /// so no abort path (flash, disconnect, a new sighting) can leave one of them stuck; death clears them in
+    /// <see cref="HandleDeath"/>. Bools and floats replicate through <see cref="ServerNetworkAnimator"/> and are
+    /// restored for late joiners, triggers are not.
+    /// </summary>
+    void UpdateActionAnimatorParameters(float horizontalSpeed)
+    {
+        bool blinded = IsBlinded;
+        if (_hasBlindedParameter)
+            animator.SetBool(blindedBoolParameter, blinded);
+        if (_hasReelingParameter)
+            animator.SetBool(reelingBoolParameter, blinded && Time.time < _flashRecoilUntil);
+        if (_hasSearchingParameter)
+            animator.SetBool(searchingBoolParameter, !blinded && IsLookingAround);
+        if (_hasLaughingParameter)
+            animator.SetBool(laughingBoolParameter, !blinded && UpdateLaughing());
+
+        if (!_hasGaitRateParameter)
+            return;
+        float clipSpeed = (blinded ? staggerClipSpeed : MoveClipSpeed()) * transform.lossyScale.y;
+        float rate = Mathf.Clamp(horizontalSpeed / Mathf.Max(0.1f, clipSpeed), gaitRateLimits.x, gaitRateLimits.y);
+        // Steps of 0.05: he is never at exactly the clip's speed, and every change of the value goes over the network.
+        animator.SetFloat(gaitRateParameter, Mathf.Round(rate * 20f) / 20f);
+    }
+
+    /// <summary>
+    /// After a swing he often stands right in front of his prey and has to wait until he may swing again. That is when
+    /// he laughs, once. It fills time in which he stands anyway and ends with it; nothing he does waits for it.
+    /// </summary>
+    bool UpdateLaughing()
+    {
+        if (_state != ClownState.Chase || _targetHealth == null)
+        {
+            _mayLaugh = false;
+            _laughUntil = float.NegativeInfinity;
+            return false;
+        }
+
+        if (_intendedMoveSpeed > 0f)
+        {
+            _laughUntil = float.NegativeInfinity;
+            return false;
+        }
+
+        if (_mayLaugh && _suppressAttackAndChaseUntil - Time.time >= laughMinSeconds)
+        {
+            _mayLaugh = false;
+            _laughUntil = Time.time + laughSeconds;
+        }
+        return Time.time < _laughUntil;
     }
 
     static readonly float[] NavMeshSnapRadiiDefault = { 2f, 6f, 12f };

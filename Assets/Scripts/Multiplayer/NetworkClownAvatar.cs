@@ -240,6 +240,19 @@ public class NetworkClownAvatar : NetworkBehaviour
         return true;
     }
 
+    /// <summary>
+    /// Server: take back a trigger that no transition has used up yet, on every client as well. Same contract as
+    /// <see cref="TryServerSetAnimatorTrigger"/>.
+    /// </summary>
+    public bool TryServerResetAnimatorTrigger(string triggerName)
+    {
+        if (_serverNetworkAnimator == null || !IsSpawned || !IsServer || string.IsNullOrEmpty(triggerName))
+            return false;
+
+        _serverNetworkAnimator.ResetTrigger(triggerName);
+        return true;
+    }
+
     public void PlayFootstepSfxForObservers()
     {
         if (!IsServer)

@@ -1,0 +1,15 @@
+// --- drive: gives the animator what ClownAI.UpdateAnimatorParameters would, and keeps frames.csv for slide.py. Needs "go".
+var an = go.GetComponent<Animator>(); var ai = go.GetComponent<ClownAI>(); var size = go.GetComponent<ClownDynamicScale>(); var measure = probe(go);
+Func<string, object> setting = name => typeof(ClownAI).GetField(name, hidden).GetValue(ai); Func<string, float> number = name => (float)setting(name);
+float run = number("runSpeed"), lerp = number("animatorSpeedLerp"), dead = number("idleSpeedDeadZone"), walkClip = number("walkClipSpeed"), runClip = number("runClipSpeed"), blindClip = number("staggerClipSpeed"); var blend = (Vector2)setting("moveBlendSpeeds"); var length = (Vector2)setting("moveClipSeconds"); var limits = (Vector2)setting("gaitRateLimits");
+float shownSpeed = 0, gait = 1; Action<float, bool> drive = (pace, blind) => { float s = go.transform.lossyScale.y, wanted = Mathf.Clamp01(pace / Mathf.Sqrt(s) / run); if (wanted < dead) wanted = 0;
+  shownSpeed = Mathf.Lerp(shownSpeed, wanted, 1 - Mathf.Exp(-lerp * Time.deltaTime)); float share = Mathf.InverseLerp(blend.x, blend.y, shownSpeed); float clip = blind ? blindClip : Mathf.Lerp(walkClip * length.x, runClip * length.y, share) / Mathf.Lerp(length.x, length.y, share);
+  gait = Mathf.Round(Mathf.Clamp(pace / (clip * s), limits.x, limits.y) * 20) / 20; an.SetFloat("Speed", shownSpeed); an.SetFloat("GaitRate", gait); an.SetBool("Grounded", true); };
+var baseScale = typeof(ClownDynamicScale).GetField("baseScale", hidden); Action<float> grow = s => baseScale.SetValue(size, s); // he is never smaller than this
+var bend = typeof(ClownDynamicScale).GetField("_bend", hidden); var squeeze = typeof(ClownDynamicScale).GetField("_squeeze", hidden);
+var toeL = bone(go, "mixamorig:LeftToeBase"); var toeR = bone(go, "mixamorig:RightToeBase"); var hips = bone(go, "mixamorig:Hips");
+var csv = new System.Text.StringBuilder("t,state,clip,phase,x,y,z,lx,ly,lz,rx,ry,rz,hx,hy,hz,yaw,scale,bend,squeeze,speed,gait,top,mallet,low,side,grip,mx,my,mz\n");
+Func<Vector3, string> v3 = q => q.x.ToString("F4") + "," + q.y.ToString("F4") + "," + q.z.ToString("F4");
+Func<string> clipNow = () => { var c = an.IsInTransition(0) ? an.GetNextAnimatorClipInfo(0) : an.GetCurrentAnimatorClipInfo(0); return (c.Length > 0 ? c.OrderByDescending(q => q.weight).First().clip.name : "-") + (an.IsInTransition(0) ? "*" : ""); };
+Func<float, string, float[]> record = (t, state) => { var m = measure(); var si = an.IsInTransition(0) ? an.GetNextAnimatorStateInfo(0) : an.GetCurrentAnimatorStateInfo(0);
+  csv.AppendLine(t.ToString("F4") + "," + state + "," + clipNow() + "," + si.normalizedTime.ToString("F4") + "," + v3(go.transform.position) + "," + v3(toeL.position) + "," + v3(toeR.position) + "," + v3(hips.position) + "," + go.transform.eulerAngles.y.ToString("F3") + "," + go.transform.lossyScale.y.ToString("F4") + "," + ((float)bend.GetValue(size)).ToString("F3") + "," + ((float)squeeze.GetValue(size)).ToString("F3") + "," + an.GetFloat("Speed").ToString("F3") + "," + an.GetFloat("GaitRate").ToString("F2") + "," + string.Join(",", m.Select(q => q.ToString("F4")))); return m; };
