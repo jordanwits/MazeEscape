@@ -497,7 +497,7 @@ def window(m, base):
     b = M.load(base); b.loop = True; P = np.array([M.grip(composite(b, m, s))[28:30].mean(0) for s in range(b.F)]); ok = (P[:, 2] >= 1.45) & (P[:, 2] <= 1.65) & (P[:, 1] <= -1.10) & (P[:, 1] >= -1.35) & (P[:, 0] <= -.10) & (P[:, 0] >= -.35); return dict(low=P.min(0).round(3).tolist(), high=P.max(0).round(3).tolist(), inside="%d/%d" % (ok.sum(), len(P)))
 
 if __name__ == "__main__":
-    M.RAW = True
+    M.AS_MADE = True
     import strip
     for q in (sys.argv[1:] or ALL):
         m = ALL[q](); m.save(); print(q, json.dumps(numbers(q, m), default=str)); e = EXTRA[q](m) if q in EXTRA else None

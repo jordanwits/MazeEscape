@@ -33,7 +33,7 @@ def needed():
 def even(a, loop): m = "wrap" if loop else "nearest"; return gaussian_filter1d(maximum_filter1d(np.minimum(a, MOST), 13, mode=m), 6, mode=m)
 
 if __name__ == "__main__":
-    M.RAW = True; N = needed(); L = {c: M.load(c) for c in ("idle", "patrol", "chase", "jump", "grab", "carry_idle", "carry_run", "carry_jump", "put_down", "flash_hit", "stagger", "search")}; o = {}
+    M.AS_MADE = True; N = needed(); L = {c: M.load(c) for c in ("idle", "patrol", "chase", "jump", "grab", "carry_idle", "carry_run", "carry_jump", "put_down", "flash_hit", "stagger", "search")}; o = {}
     for s in ("Right", "Left"):
         a = {c: even(N[c, s], True) for c in LOOPS}
         if s == "Right": a["carry_idle"][:] = 0; a["carry_run"][:] = 0

@@ -123,14 +123,14 @@ class Motion:
     def save(s, path=None):
         path = path or HERE + "/cache/clips/%s.npz" % s.name; os.makedirs(os.path.dirname(path), exist_ok=True); np.savez(path, D=s.D, hips=s.hips, loop=s.loop, speed=s.speed, name=s.name, notes=json.dumps(s.notes)); return path
 
-RAW = False          # the scripts that make clips set this: they must read a clip as it was made
+AS_MADE = False          # the scripts that make clips set this: they must read a clip as it was made
 def arm_out(m, side, deg):
     """swings a whole arm away from the body, degrees for every frame, about the way his chest faces"""
     f = m.D[:, IX["Spine2"]] @ np.array((0, -1., 0)); f[:, 2] = 0; return m.turn(side + "Arm", Ro.from_rotvec(unit(f) * np.radians(np.asarray(deg, float) * (1 if side == "Left" else -1))[:, None]).as_matrix())
 def load(name):
     """a finished clip, with the room for robe and chain that elbowroom.py found for the arms"""
     d = np.load(name if name.endswith(".npz") else HERE + "/cache/clips/%s.npz" % name); m = Motion(d["D"], d["hips"], bool(d["loop"]), float(d["speed"]), str(d["name"])); m.notes = json.loads(str(d["notes"])); f = HERE + "/cache/clips/arm_out.npz"
-    if not RAW and os.path.exists(f):
+    if not AS_MADE and os.path.exists(f):
         a = np.load(f)
         for s in ("Left", "Right"):
             k = m.name + "_" + s

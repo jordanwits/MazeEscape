@@ -280,8 +280,15 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     [Tooltip("Speed parameter at which he purely patrols (x) and purely chases (y). In between the two clips are blended in step. Written by JailorModelSetup, as are the lengths of both clips in seconds below.")]
     [SerializeField] Vector2 moveBlendSpeeds = new Vector2(0.55f, 1f);
     [SerializeField] Vector2 moveClipSeconds = new Vector2(2.6f, 1.733f);
+    [SerializeField, Min(0.1f)] float carryClipSeconds = 1.6f;
+    [SerializeField] string moveStateName = "Move";
     [SerializeField] string carryRunStateName = "Carry Run";
+    [Tooltip("Moments of the running loops (0-1) in which the jump clips can start: his left foot has just come down.")]
+    [SerializeField] Vector2 moveTakeOffPhases = new Vector2(0.173f, 0.673f);
+    [SerializeField] Vector2 carryRunTakeOffPhases = new Vector2(0.146f, 0.667f);
     [SerializeField] string staggerStateName = "Stagger";
+    [SerializeField] string jumpStateName = "Running Jump";
+    [SerializeField] string carryJumpStateName = "Carry Jump";
     [Tooltip("Use actual horizontal move speed for the blend tree (matches feet). 0 = instant; higher = less flicker between idle and move.")]
     [SerializeField] float animatorSpeedLerp = 12f;
     [Tooltip("Below this normalized speed, treat movement as idle to avoid idle/walk chatter.")]
@@ -319,9 +326,31 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     [SerializeField, Range(0f, 0.5f)] float offMeshJumpLandingSnapSpanFraction = 0.14f;
     [Tooltip("Small cooldown to avoid instant retrigger on nearby links.")]
     [SerializeField] float offMeshJumpCooldown = 0.12f;
+    [Tooltip("He comes down this far behind the end of the link if there is floor, metres. The leap is made for about 6 m in all.")]
+    [SerializeField, Min(0f)] float offMeshJumpLandingRoom = 1.2f;
+    [Tooltip("Speed he comes down with, metres per second. The landing steps of the jump clips are made for it.")]
+    [SerializeField, Min(0f)] float jumpLandingSpeed = 4f;
+    [Tooltip("Seconds after touchdown for which he keeps the landing speed: as long as the jump clip still has him on the landing foot.")]
+    [SerializeField, Min(0f)] float jumpLandingRunSeconds = 0.45f;
+    [Tooltip("Seconds after that until he is back at the speed his state asks for.")]
+    [SerializeField, Min(0.05f)] float jumpLandingEaseSeconds = 0.5f;
 
     readonly Collider[] _detectionHits = new Collider[16];
     readonly RaycastHit[] _lineOfSightHits = new RaycastHit[16];
+    const float JumpRunUpMaxSeconds = 1.5f;
+    /// <summary>He starts to fit his strides to the edge this far away.</summary>
+    const float JumpStrideMatchDistance = 10f;
+    /// <summary>
+    /// He takes off between these distances from the start of the link, which is 0.7 m from the edge. The foot he pushes
+    /// off with stands as far in front of him: any later and it would stand on air.
+    /// </summary>
+    const float JumpTakeOffEarliest = 1.4f;
+    const float JumpTakeOffLatest = 0.25f;
+    const float JumpLandingFootSeconds = 0.15f;
+    const float JumpLandingTurnSpeed = 300f;
+    /// <summary>Sent straight back over the pit he brakes this long, then turns on his feet; the leap itself may take the rest of the turn.</summary>
+    const float JumpLandingBrakeSeconds = 0.2f;
+    const float JumpMaxTurnInTheAir = 40f;
     float _nextSenseTime = -1f;
 
     JailorState _state;
@@ -347,8 +376,11 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     bool _hasSearchingParameter;
     bool _hasPuttingDownParameter;
     bool _hasGaitRateParameter;
+    int _moveStateHash;
     int _carryRunStateHash;
     int _staggerStateHash;
+    int _jumpStateHash;
+    int _carryJumpStateHash;
     bool _loggedMissingAnimatorParams;
     bool _loggedMissingJumpTriggerParam;
     const string EnemyLayerName = "Enemy";
@@ -399,6 +431,14 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     float _offMeshJumpActiveDuration = 0.72f;
     float _offMeshJumpActiveArcHeight = 1.05f;
     float _offMeshJumpActiveLandingSnap = 0.45f;
+    float _jumpRunUpSeconds;
+    int _jumpRunUpFrame;
+    float _jumpLandingRunUntil;
+    float _nextJumpRouteCheckTime;
+    NavMeshPath _jumpRoute;
+    /// <summary>Seconds of a flash that hit him in mid-air and takes effect when he is down again, 0 = none.</summary>
+    float _flashAfterLanding;
+    Vector3 _jumpLandingDirection;
     bool _hasPatrolDestination;
     Vector3 _patrolDestination;
     float _nextPatrolDestinationRefreshTime;
@@ -463,8 +503,11 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         ApplyAgentSettings();
         EnsurePatrolPathScratch();
         _grabStateHash = Animator.StringToHash(grabStateName);
+        _moveStateHash = Animator.StringToHash(moveStateName);
         _carryRunStateHash = Animator.StringToHash(carryRunStateName);
         _staggerStateHash = Animator.StringToHash(staggerStateName);
+        _jumpStateHash = Animator.StringToHash(jumpStateName);
+        _carryJumpStateHash = Animator.StringToHash(carryJumpStateName);
         _chaseWallIgnoreLayers = BuildActorLayerMask();
 
         // Registered from Awake/OnDestroy, NOT OnEnable/OnDisable: observers run this component DISABLED
@@ -952,6 +995,13 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
 
         _faceJailDoorWhileClearingSwing = false;
 
+        if (_flashAfterLanding > 0f && !_isTraversingOffMeshJump)
+        {
+            float seconds = _flashAfterLanding;
+            _flashAfterLanding = 0f;
+            OnFlashbangBlinded(seconds);
+        }
+
         // Flashbanged: no senses, no chase, no grab — just stumble in circles until it wears off. Anyone
         // he was carrying was already put down by OnFlashbangBlinded.
         if (IsBlinded)
@@ -1013,14 +1063,10 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
 
         if (_targetHealth != null && !_targetHealth.IsDead && !carryingOrGrabbing)
         {
-            if (_state == JailorState.Chase && UpdateChaseLostLineOfSight())
-            {
-                UpdateAnimatorParameters();
-                return;
-            }
-
-            float d = Vector3.Distance(transform.position, _target.position);
-            if (d > loseRadius)
+            // Losing sight of them has already sent him searching: go on with that below. Stopping here for the rest of
+            // the frame would hold him still for it, in the middle of a stride or of a leap.
+            bool lostSight = _state == JailorState.Chase && UpdateChaseLostLineOfSight();
+            if (!lostSight && Vector3.Distance(transform.position, _target.position) > loseRadius)
             {
                 if (_state == JailorState.Chase)
                 {
@@ -1080,7 +1126,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
 
         bool handlingOffMeshJump = TryHandleOffMeshJump(ref desiredHorizontal);
         if (!handlingOffMeshJump)
-            ApplyMovement(desiredHorizontal);
+            ApplyMovement(RunOutOfJump(desiredHorizontal));
 
         HandleJailorFootsteps();
         UpdateAnimatorParameters();
@@ -1114,6 +1160,12 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         AnimatorStateInfo stateInfo = animator.GetCurrentAnimatorStateInfo(0);
         int stateHash = stateInfo.shortNameHash;
         float normalizedTime = stateInfo.normalizedTime;
+        if (stateHash == _jumpStateHash || stateHash == _carryJumpStateHash)
+        {
+            // The touchdown has been heard, and the stride times below belong to other clips.
+            _hasFootstepAnimSample = false;
+            return;
+        }
 
         if (!_hasFootstepAnimSample || stateHash != _lastFootstepAnimStateHash)
         {
@@ -1151,8 +1203,12 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     /// <summary>Ground speed of the blended patrol and chase clips. Unity blends both their strides and their lengths.</summary>
     float MoveClipSpeed()
     {
-        float metres = Mathf.Lerp(walkClipSpeed * moveClipSeconds.x, runClipSpeed * moveClipSeconds.y, RunShare);
-        return metres / Mathf.Max(0.1f, Mathf.Lerp(moveClipSeconds.x, moveClipSeconds.y, RunShare));
+        return MoveLoopMeters() / Mathf.Max(0.1f, Mathf.Lerp(moveClipSeconds.x, moveClipSeconds.y, RunShare));
+    }
+
+    float MoveLoopMeters()
+    {
+        return Mathf.Lerp(walkClipSpeed * moveClipSeconds.x, runClipSpeed * moveClipSeconds.y, RunShare);
     }
 
     static bool DidCrossFootstepPhase(float previousNormalizedTime, float currentNormalizedTime, float phase)
@@ -1224,7 +1280,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             if (navMeshAgent.isOnNavMesh)
                 navMeshAgent.Warp(safeWorldPosition);
             navMeshAgent.isStopped = false;
-            navMeshAgent.ResetPath();
+            ClearAgentPath();
             navMeshAgent.nextPosition = transform.position;
             if (navMeshAgent.isOnOffMeshLink)
                 navMeshAgent.CompleteOffMeshLink();
@@ -1350,12 +1406,19 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             return true;
         }
 
-        navMeshAgent.ResetPath();
+        ClearAgentPath();
         _nextDestinationRefreshTime = 0f;
         _nextPatrolDestinationRefreshTime = 0f;
         _patrolStuckAccumulatedTime = 0f;
         return true;
     }
+
+    /// <summary>In a state that takes him along a path, which is when he may jump pits.</summary>
+    bool IsTravelling => _state == JailorState.Chase
+        || _state == JailorState.Carrying
+        || _state == JailorState.Patrol
+        || _state == JailorState.Investigating
+        || (_state == JailorState.JailDelivery && _jailDeliveryPhase == JailDeliveryPhase.ExitingCell);
 
     bool TryHandleOffMeshJump(ref Vector3 desiredHorizontal)
     {
@@ -1370,13 +1433,11 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             return true;
         }
 
-        bool canUseOffMeshJump = _state == JailorState.Chase
-            || _state == JailorState.Carrying
-            || _state == JailorState.Patrol
-            || _state == JailorState.Investigating
-            || (_state == JailorState.JailDelivery && _jailDeliveryPhase == JailDeliveryPhase.ExitingCell);
-        if (!canUseOffMeshJump)
+        if (!IsTravelling)
+        {
+            LeaveJumpLink();
             return false;
+        }
 
         if (!navMeshAgent.isOnOffMeshLink)
             return false;
@@ -1391,8 +1452,23 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         }
 
         OffMeshLinkData linkData = navMeshAgent.currentOffMeshLinkData;
+        if (!DoesRouteStillCross(linkData))
+        {
+            // His prey has doubled back, or something behind him has caught his attention.
+            LeaveJumpLink();
+            _nextDestinationRefreshTime = 0f;
+            _nextPatrolDestinationRefreshTime = 0f;
+            return false;
+        }
+
+        if (IsRunningUpToJump(linkData, out Vector3 runUp))
+        {
+            desiredHorizontal = runUp;
+            return false;
+        }
+
         Vector3 start = transform.position;
-        Vector3 end = linkData.endPos;
+        Vector3 end = FindJumpLanding(start, linkData);
         if ((end - start).sqrMagnitude <= 0.0004f)
         {
             navMeshAgent.CompleteOffMeshLink();
@@ -1404,12 +1480,214 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         return true;
     }
 
+    /// <summary>
+    /// The agent counts as on the link from a good two of its radii away. Leaping there would look like a jump over nothing:
+    /// he runs on to the edge first, breaking into a run if he was only walking, and leaps when his left foot comes down.
+    /// </summary>
+    bool IsRunningUpToJump(OffMeshLinkData linkData, out Vector3 velocity)
+    {
+        velocity = Vector3.zero;
+        // Counted anew whenever he comes back to it, for example after a flash on the way to the edge.
+        _jumpRunUpSeconds = Time.frameCount == _jumpRunUpFrame + 1 ? _jumpRunUpSeconds + Time.deltaTime : 0f;
+        _jumpRunUpFrame = Time.frameCount;
+        if (_jumpRunUpSeconds >= JumpRunUpMaxSeconds)
+            return false; // something holds him up; leap from here
+
+        float distance = DistanceToTakeOff(linkData, out Vector3 across);
+        float speed = new Vector2(_horizontalVelocity.x, _horizontalVelocity.z).magnitude;
+        speed = Mathf.MoveTowards(speed, jumpLandingSpeed, navMeshAgent.acceleration * Time.deltaTime);
+        speed = Mathf.Max(speed, _intendedMoveSpeed);
+        float step = speed * Time.deltaTime;
+        Vector3 facing = transform.forward;
+        facing.y = 0f;
+        float turn = Vector3.Angle(facing, across);
+        if (turn > 90f || (turn > JumpMaxTurnInTheAir && distance <= JumpTakeOffLatest + step))
+        {
+            velocity = across * 0.4f; // just enough to turn him round
+            return true;
+        }
+
+        if (TryGetRunPhase(out float phase, out Vector2 takeOff, out float loopMeters))
+        {
+            if (distance <= JumpTakeOffLatest + step)
+                return false;
+            // From one frame before the foot comes down (the clip starts a frame late) until well before it leaves again.
+            float past = Mathf.Min(Mathf.Repeat(phase - takeOff.x, 1f), Mathf.Repeat(phase - takeOff.y, 1f)) * loopMeters;
+            float ahead = Mathf.Min(Mathf.Repeat(takeOff.x - phase, 1f), Mathf.Repeat(takeOff.y - phase, 1f)) * loopMeters;
+            if (distance <= JumpTakeOffEarliest && (ahead <= step || past <= 0.12f))
+                return false;
+        }
+        else if (distance <= Mathf.Max(0.1f, step))
+            return false;
+
+        Vector3 toEdge = linkData.startPos + across * 0.6f - transform.position;
+        toEdge.y = 0f;
+        velocity = toEdge.normalized * speed;
+        return true;
+    }
+
+    /// <summary>
+    /// The agent stays on a link even when its destination moves back to this side, and he would leap away from it.
+    /// Between two checks, and when no route can be found, the answer is yes.
+    /// </summary>
+    bool DoesRouteStillCross(OffMeshLinkData linkData)
+    {
+        if (Time.time < _nextJumpRouteCheckTime)
+            return true;
+        _nextJumpRouteCheckTime = Time.time + 0.1f;
+
+        _jumpRoute ??= new NavMeshPath();
+        var filter = new NavMeshQueryFilter { agentTypeID = navMeshAgent.agentTypeID, areaMask = navMeshAgent.areaMask };
+        if (!NavMesh.CalculatePath(transform.position, navMeshAgent.destination, filter, _jumpRoute)
+            || _jumpRoute.status == NavMeshPathStatus.PathInvalid)
+            return true;
+
+        foreach (Vector3 corner in _jumpRoute.corners)
+        {
+            Vector3 offset = corner - linkData.endPos;
+            offset.y = 0f;
+            if (offset.sqrMagnitude < 0.75f * 0.75f)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Meters still to go to the start of the link, measured in the direction of the jump.</summary>
+    float DistanceToTakeOff(OffMeshLinkData linkData, out Vector3 across)
+    {
+        across = linkData.endPos - linkData.startPos;
+        across.y = 0f;
+        across.Normalize();
+        return Vector3.Dot(linkData.startPos - transform.position, across);
+    }
+
+    /// <summary>Where he is in his running loop, and how far one loop carries him. False while he is not on his feet.</summary>
+    bool TryGetRunPhase(out float phase, out Vector2 takeOffPhases, out float loopMeters)
+    {
+        phase = 0f;
+        takeOffPhases = moveTakeOffPhases;
+        loopMeters = 0f;
+        if (animator == null || !animator.isActiveAndEnabled)
+            return false;
+
+        AnimatorStateInfo state = animator.IsInTransition(0)
+            ? animator.GetNextAnimatorStateInfo(0)
+            : animator.GetCurrentAnimatorStateInfo(0);
+        phase = Mathf.Repeat(state.normalizedTime, 1f);
+        if (state.shortNameHash == _moveStateHash)
+        {
+            loopMeters = MoveLoopMeters();
+            return true;
+        }
+
+        if (state.shortNameHash != _carryRunStateHash)
+            return false;
+        takeOffPhases = carryRunTakeOffPhases;
+        loopMeters = carryClipSpeed * carryClipSeconds;
+        return true;
+    }
+
+    /// <summary>
+    /// Every leap starts from the left foot. With a pit straight ahead his steps get a little quicker or slower, so that
+    /// this foot is the one that comes down where he can take off. 1 = no change.
+    /// </summary>
+    float StrideRateTowardsPit()
+    {
+        if (!IsTravelling || _isTraversingOffMeshJump || navMeshAgent == null || !navMeshAgent.enabled || !navMeshAgent.isOnNavMesh)
+            return 1f;
+
+        bool onLink = navMeshAgent.isOnOffMeshLink;
+        OffMeshLinkData linkData = onLink ? navMeshAgent.currentOffMeshLinkData : navMeshAgent.nextOffMeshLinkData;
+        if (!linkData.valid)
+            return 1f;
+
+        float distance = DistanceToTakeOff(linkData, out Vector3 across);
+        Vector3 toEdge = linkData.startPos - transform.position;
+        toEdge.y = 0f;
+        if (!onLink && (distance <= 0f || distance > JumpStrideMatchDistance || Vector3.Angle(toEdge, across) > 20f))
+            return 1f;
+        if (!TryGetRunPhase(out float phase, out Vector2 takeOff, out float loopMeters))
+            return 1f;
+
+        float best = 1f;
+        float bestChange = float.MaxValue;
+        for (int i = 0; i < 6; i++)
+        {
+            float meters = (Mathf.Repeat((i % 2 == 0 ? takeOff.x : takeOff.y) - phase, 1f) + i / 2) * loopMeters;
+            float available = Mathf.Clamp(meters, distance - JumpTakeOffEarliest + 0.15f, distance - JumpTakeOffLatest - 0.1f);
+            if (meters <= 0.01f || available <= 0.01f)
+                continue;
+            float change = Mathf.Abs(Mathf.Log(meters / available));
+            if (change >= bestChange)
+                continue;
+            bestChange = change;
+            best = meters / available;
+        }
+
+        return Mathf.Clamp(best, 0.75f, 1.3f);
+    }
+
+    /// <summary>
+    /// Clearing the path of an agent that is on a link puts it down at the far end, across the pit, while his body is still
+    /// on this side: from there it steers him straight into the hole. So he always leaves the link first.
+    /// </summary>
+    void ClearAgentPath()
+    {
+        LeaveJumpLink();
+        navMeshAgent.ResetPath();
+    }
+
+    /// <summary>
+    /// Whatever stops him on the way to the edge (a grab, a flash) takes him off the link as well. The agent would stay on
+    /// it otherwise, and he would leap later on from wherever he is by then.
+    /// </summary>
+    void LeaveJumpLink()
+    {
+        if (!_isTraversingOffMeshJump
+            && navMeshAgent != null
+            && navMeshAgent.enabled
+            && navMeshAgent.isOnNavMesh
+            && navMeshAgent.isOnOffMeshLink)
+            navMeshAgent.Warp(transform.position);
+    }
+
+    /// <summary>
+    /// On the floor behind the link's end (the end itself lies below it). Every leap is equally long where there is room:
+    /// the earlier he takes off, the closer to the edge he lands.
+    /// </summary>
+    Vector3 FindJumpLanding(Vector3 start, OffMeshLinkData linkData)
+    {
+        Vector3 end = linkData.endPos;
+        if (!NavMesh.SamplePosition(end, out NavMeshHit floor, 2f, NavMesh.AllAreas))
+            return end;
+
+        end = floor.position;
+        Vector3 across = linkData.endPos - linkData.startPos;
+        across.y = 0f;
+        across.Normalize();
+        float clipSpan = offMeshJumpReferenceSpan * jumpClipLandingSeconds / Mathf.Max(0.1f, offMeshJumpDuration);
+        float room = Mathf.Clamp(clipSpan - Vector3.Dot(end - start, across), 0f, offMeshJumpLandingRoom);
+        if (_state == JailorState.Chase && _target != null)
+            room = Mathf.Min(room, Vector3.Dot(_target.position - end, across) - 1.2f); // in front of his prey, not on top of it
+        if (room <= 0.05f)
+            return end;
+
+        if (NavMesh.Raycast(end, end + across * (room + 0.3f), out NavMeshHit wall, NavMesh.AllAreas))
+            room = Mathf.Min(room, wall.distance - 0.3f);
+        return room > 0.05f && NavMesh.SamplePosition(end + across * room, out floor, 0.5f, NavMesh.AllAreas)
+            ? floor.position
+            : end;
+    }
+
     void BeginOffMeshJump(Vector3 start, Vector3 end)
     {
         _isTraversingOffMeshJump = true;
         _offMeshJumpStart = start;
         _offMeshJumpEnd = end;
-        _offMeshJumpStartedTime = Time.time;
+        // One frame of the flight is already due: starting at zero would hold him still at the edge for a frame.
+        _offMeshJumpStartedTime = Time.time - Mathf.Min(Time.deltaTime, 0.05f);
+        _jumpLandingRunUntil = 0f;
         _verticalVelocity.y = 0f;
 
         Vector3 horizontal = end - start;
@@ -1449,7 +1727,9 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         float t = Mathf.Clamp01(elapsed / duration);
 
         Vector3 target = Vector3.Lerp(_offMeshJumpStart, _offMeshJumpEnd, t);
-        target.y += Mathf.Sin(t * Mathf.PI) * Mathf.Max(0f, _offMeshJumpActiveArcHeight);
+        // The jump clip has the push-off and the landing in it and counts on exactly this curve (arc() in clips_loco.py).
+        float lift = Mathf.Sin(t * Mathf.PI);
+        target.y += lift * lift * Mathf.Max(0f, _offMeshJumpActiveArcHeight);
 
         Vector3 delta = target - transform.position;
         characterController.Move(delta);
@@ -1467,6 +1747,11 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         horizontal.y = 0f;
         if (horizontal.sqrMagnitude <= 0.0001f)
             return Vector3.zero;
+
+        transform.rotation = Quaternion.RotateTowards(
+            transform.rotation,
+            Quaternion.LookRotation(horizontal),
+            rotationSpeed * Time.deltaTime);
 
         float horizontalSpeed = horizontal.magnitude / duration;
         return horizontal.normalized * horizontalSpeed;
@@ -1486,13 +1771,71 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         transform.position = finalPosition;
         if (navMeshAgent != null && navMeshAgent.enabled && navMeshAgent.isOnNavMesh)
         {
+            Vector3 destination = navMeshAgent.destination;
             navMeshAgent.Warp(finalPosition);
             if (navMeshAgent.isOnOffMeshLink)
                 navMeshAgent.CompleteOffMeshLink();
             navMeshAgent.isStopped = false;
+            // The warp has thrown away the path. To a search, having none means having arrived.
+            if (IsTravelling)
+                navMeshAgent.SetDestination(destination);
         }
 
+        _nextDestinationRefreshTime = 0f;
+        _nextPatrolDestinationRefreshTime = 0f;
+        _jumpLandingDirection = _offMeshJumpEnd - _offMeshJumpStart;
+        _jumpLandingDirection.y = 0f;
+        _jumpLandingDirection.Normalize();
+        _jumpLandingRunUntil = Time.time + jumpLandingRunSeconds;
+        NotifyFootstepSfx();
+
         _nextOffMeshJumpAllowedTime = Time.time + Mathf.Max(0f, offMeshJumpCooldown);
+    }
+
+    /// <summary>
+    /// He comes down running. The agent starts again from a standstill behind a pit, and going by it alone he would stop
+    /// dead on the edge in the middle of a stride: for a moment he keeps the landing speed and eases into the agent's.
+    /// </summary>
+    Vector3 RunOutOfJump(Vector3 desiredHorizontal)
+    {
+        if (Time.time >= _jumpLandingRunUntil + jumpLandingEaseSeconds)
+            return desiredHorizontal;
+
+        if (!IsTravelling || navMeshAgent == null || !navMeshAgent.enabled || !navMeshAgent.isOnNavMesh)
+        {
+            _jumpLandingRunUntil = 0f;
+            return desiredHorizontal;
+        }
+
+        float sinceLanding = Time.time - _jumpLandingRunUntil + jumpLandingRunSeconds;
+        if (navMeshAgent.isOnOffMeshLink)
+        {
+            // On to the next pit, or back over this one.
+            Vector3 slide = _jumpLandingDirection * Mathf.Lerp(jumpLandingSpeed, 0f, sinceLanding / JumpLandingBrakeSeconds);
+            if (sinceLanding < JumpLandingBrakeSeconds
+                && Vector3.Dot(desiredHorizontal, _jumpLandingDirection) <= 0f
+                && !NavMesh.Raycast(transform.position, transform.position + slide * Time.deltaTime + _jumpLandingDirection * 0.3f, out _, NavMesh.AllAreas))
+                return slide;
+            if (sinceLanding >= JumpLandingBrakeSeconds)
+                _jumpLandingRunUntil = 0f;
+            return desiredHorizontal;
+        }
+
+        Vector3 flat = desiredHorizontal;
+        flat.y = 0f;
+        float progress = (Time.time - _jumpLandingRunUntil) / Mathf.Max(0.05f, jumpLandingEaseSeconds);
+        float speed = Mathf.Lerp(jumpLandingSpeed, flat.magnitude, Mathf.SmoothStep(0f, 1f, progress));
+        // Straight on while the landing foot is on the floor, then into the bend: turning at once would twist him on it.
+        float turn = flat.sqrMagnitude > 0.01f ? Vector3.SignedAngle(_jumpLandingDirection, flat, Vector3.up) : 0f;
+        float maxTurn = JumpLandingTurnSpeed * Mathf.Max(0f, sinceLanding - JumpLandingFootSeconds);
+        Vector3 direction = Quaternion.AngleAxis(Mathf.Clamp(turn, -maxTurn, maxTurn), Vector3.up) * _jumpLandingDirection;
+
+        // Never over the next edge or into a wall on momentum alone.
+        if (speed > flat.magnitude
+            && navMeshAgent.Raycast(transform.position + direction * (speed * Time.deltaTime + 0.3f), out _))
+            return desiredHorizontal;
+
+        return direction * speed;
     }
 
     Vector3 TryGrabOrChase()
@@ -1835,7 +2178,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         if (navMeshAgent != null && navMeshAgent.isOnNavMesh)
         {
             navMeshAgent.isStopped = true;
-            navMeshAgent.ResetPath();
+            ClearAgentPath();
         }
 
         // UpdateGrabbing turns him to the target from the next frame on; the hand only closes much later.
@@ -2382,7 +2725,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         if (navMeshAgent != null && navMeshAgent.isOnNavMesh)
         {
             navMeshAgent.isStopped = true;
-            navMeshAgent.ResetPath();
+            ClearAgentPath();
         }
 
         // A prisoner hangs from his outstretched arm: turn to the marker over the next frames (UpdateJailDelivery)
@@ -2459,7 +2802,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         if (navMeshAgent != null && navMeshAgent.isOnNavMesh)
         {
             navMeshAgent.isStopped = false;
-            navMeshAgent.ResetPath();
+            ClearAgentPath();
         }
     }
 
@@ -2593,7 +2936,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         if (navMeshAgent != null && navMeshAgent.isOnNavMesh)
         {
             navMeshAgent.isStopped = false;
-            navMeshAgent.ResetPath();
+            ClearAgentPath();
         }
 
         return true;
@@ -2858,6 +3201,15 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     /// <summary>One frame of the flashbang stumble — movement, footsteps and animator only.</summary>
     void UpdateBlindWander()
     {
+        if (_isTraversingOffMeshJump)
+        {
+            UpdateOffMeshJumpTraversal();
+            _flashRecoilUntil = Time.time + Mathf.Max(0f, flashRecoilSeconds);
+            _jumpLandingRunUntil = 0f;
+            UpdateAnimatorParameters();
+            return;
+        }
+
         // The flash itself stops him dead: he reels on the spot first, then gropes his way around.
         Vector3 wander = Vector3.zero;
         if (_blindEffect != null && Time.time >= _flashRecoilUntil)
@@ -2868,6 +3220,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             wander = transform.forward * speed;
         }
         _intendedMoveSpeed = wander.magnitude;
+        LeaveJumpLink(); // he stumbles about too long to still be on his way over
         ApplyMovement(wander);
         HandleJailorFootsteps();
         UpdateAnimatorParameters();
@@ -2879,6 +3232,13 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     /// </summary>
     public void OnFlashbangBlinded(float seconds)
     {
+        // Flashed over a pit he comes down on the other side first, and does not drop his prisoner into it.
+        if (_isTraversingOffMeshJump)
+        {
+            _flashAfterLanding = seconds;
+            return;
+        }
+
         ReleaseCarriedPlayerIfNeeded(); // no-ops unless he is grabbing / carrying / delivering
         _flashRecoilUntil = Time.time + Mathf.Max(0f, flashRecoilSeconds);
 
@@ -3403,7 +3763,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         if (navMeshAgent != null && navMeshAgent.isOnNavMesh)
         {
             navMeshAgent.isStopped = true;
-            navMeshAgent.ResetPath();
+            ClearAgentPath();
         }
 
         _horizontalVelocity = Vector3.zero;
@@ -3609,7 +3969,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
                 {
                     _hasInvestigationSearchDestination = false;
                     navMeshAgent.isStopped = true;
-                    navMeshAgent.ResetPath();
+                    ClearAgentPath();
                     _intendedMoveSpeed = 0f;
                     return Vector3.zero;
                 }
@@ -3678,7 +4038,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             _investigationSpeedOverride = 0f; // arrived; linger/search at the normal patrol pace
             TryBeginLookingAround();
             navMeshAgent.isStopped = true;
-            navMeshAgent.ResetPath();
+            ClearAgentPath();
             return Vector3.zero;
         }
 
@@ -3873,7 +4233,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     /// </summary>
     void UpdateActionAnimatorParameters(float horizontalSpeed)
     {
-        bool blinded = IsBlinded;
+        bool blinded = IsBlinded && !_isTraversingOffMeshJump; // a leap is finished first
         if (_hasBlindedParameter)
             animator.SetBool(blindedBoolParameter, blinded);
         if (_hasReelingParameter)
@@ -3891,9 +4251,11 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             : _state == JailorState.Carrying ? carryClipSpeed
             : MoveClipSpeed();
         // Steps of 0.05: he is never at exactly the clip's speed, and every change of the value goes over the network.
+        if (Time.time < _jumpLandingRunUntil)
+            clipSpeed = jumpLandingSpeed; // the end of the jump clip is still playing
         float rate = _isTraversingOffMeshJump
             ? jumpClipLandingSeconds / Mathf.Max(0.1f, _offMeshJumpActiveDuration)
-            : horizontalSpeed / Mathf.Max(0.1f, clipSpeed);
+            : horizontalSpeed / Mathf.Max(0.1f, clipSpeed) * StrideRateTowardsPit();
         rate = Mathf.Round(Mathf.Clamp(rate, 0.45f, 1.35f) * 20f) / 20f;
         animator.SetFloat(gaitRateParameter, rate);
     }

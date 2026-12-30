@@ -14,6 +14,7 @@ SET = dict(rho=.85, stretch=1000., shear=70., bend=2.6e-4, gravity=9.81, damping
 ARMS = True          # the forearms push the robe aside; --noarms leaves them out: the room the robe would take if they were not there
 LOWER = 48          # frames he takes to lower his arms before a clip counts
 THIGH = .026          # the thighs count as this much thicker: the bones lay the cloth on them only roughly
+CALM = .65
 RUNS = {"jump": ("chase", 14), "carry_jump": ("carry_run", None), "grab": "still", "put_down": ("carry_idle", 0), "flash_hit": ("idle", 0)}          # what a one-shot clip follows on
 
 # ---------------------------------------------------------------- the cloth
@@ -72,7 +73,7 @@ def pose(x, W, M, H):
 def travel(m):
     """how far he has come at every frame, metres"""
     v = np.full(m.F, m.speed)
-    if m.name.endswith("jump"): v = np.where(np.arange(m.F) <= 3, m.notes.get("takeoff_floor_speed", 7.), m.notes.get("landing_floor_speed", 4.)); v = np.where(np.arange(m.F) < 16, 7., v)
+    if m.name.endswith("jump"): v = np.where(np.arange(m.F) + .5 < m.notes["lands"] * FPS, m.notes["takeoff_floor_speed"], m.notes["landing_floor_speed"])
     return np.r_[0, np.cumsum(v[:-1])] / FPS, v
 
 # ---------------------------------------------------------------- the simulation
@@ -140,7 +141,9 @@ def run(name, c=None, sheet=False):
         p = motion.load(q[0]); k = p.notes.get("start_chase_frame", m.notes.get("start_chase_frame", 0)) if q[1] is None else q[1]; k = m.notes.get("start_chase_frame", k); z = p.copy()
         if p.loop: z.D, z.hips = np.roll(p.D, -k, 0), np.roll(p.hips, -k, 0)
         _, st = simulate(c, z); start = st[:2]
-    V, st = simulate(c, m, start); t1 = time.time(); Mb, Hb, e = fit(c, m, V); acc = np.linalg.norm(np.diff(np.concatenate([V, V[:2]]) if m.loop else V, 2, axis=0), axis=2) * FPS ** 2
+    q = m.copy()          # he comes down three times as fast as anything falls, which would throw the robe over his head: the cloth feels a lower leap
+    if m.name.endswith("jump"): q.hips = m.hips.copy(); q.hips[:, 2] -= CALM * np.maximum(m.hips[:, 2] - 1.45, 0)
+    V, st = simulate(c, q, start); V = V + (m.hips - q.hips)[:, None]; t1 = time.time(); Mb, Hb, e = fit(c, m, V); acc = np.linalg.norm(np.diff(np.concatenate([V, V[:2]]) if m.loop else V, 2, axis=0), axis=2) * FPS ** 2
     np.savez(OUT + name + ".npz", M=Mb, H=Hb, ids=c.ids, V=V.astype(np.float32)); print("%-10s sim %.0fs fit %.0fs  bones on cloth %s  loop gap %s  acceleration p99 %.0f max %.0f" % (name, t1 - t0, time.time() - t1, e, "%.0f mm" % (st[2] * 1e3) if m.loop else "-", np.percentile(acc, 99), acc.max()), flush=True); return V
 
 def land(name, after, c, frames=13, k=None):
@@ -153,7 +156,7 @@ def land(name, after, c, frames=13, k=None):
 if __name__ == "__main__":
     a = [x for x in sys.argv[1:] if not x.startswith("--")]
     if "--land" in sys.argv:
-        c = Cloth(); land("jump", "chase", c); land("carry_jump", "carry_run", c); land("flash_hit", "stagger", c, k=0); sys.exit()
+        c = Cloth(); land("jump", "chase", c, 9); land("carry_jump", "carry_run", c, 9); land("flash_hit", "stagger", c, k=0); sys.exit()
     ARMS = "--noarms" not in sys.argv
     if "--mesh" in sys.argv or not os.path.exists(K_ + "robesim_mesh.npz"): build()
     c = Cloth(); print("  %d points, %d held, %d loose pieces' points, %d limbs, %.1f kg, inside a limb when dressed: %.0f mm" % (len(c.x), len(c.pin), len(c.lone), len(c.pr), (1 / c.w[c.w > 0]).sum(), c.short[:, c.free > .5].max() * 1e3), flush=True)

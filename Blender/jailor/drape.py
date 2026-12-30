@@ -8,7 +8,7 @@ import rigbones as R, motion, robesim
 P_ = R.P_; unit = R.unit
 STEP = 1 / 90.
 # air: drag against still air (1/s), damp: against the bone it hangs on (1/s), pull: how strongly it wants its modelled shape (share per step, top and bottom), r: thickness
-SET = dict(Strand=dict(air=.35, damp=4.0, pull=(.050, .012), r=.015), HoodTip=dict(air=.3, damp=7.0, pull=(.22, .14), r=.02), Chain=dict(air=.1, damp=4.5, pull=(.02, .02), r=.02))
+SET = dict(Strand=dict(air=.35, damp=4.0, pull=(.050, .012), r=.015), HoodTip=dict(air=.3, damp=56.0, pull=(.28, .18), r=.02), Chain=dict(air=.1, damp=4.5, pull=(.02, .02), r=.02))
 CHAINS = {c: b for c, b in R.CHAINS.items() if not c.startswith(("Robe", "Loin"))}
 kind = lambda n: next(k for k in SET if n.startswith(k))
 

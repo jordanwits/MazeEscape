@@ -441,7 +441,7 @@ def flash_hit():
 ALL = dict(idle=idle, search=search, stagger=stagger, flash_hit=flash_hit)
 
 if __name__ == "__main__":
-    M.RAW = True
+    M.AS_MADE = True
     import strip; a = [q for q in sys.argv[1:] if not q.startswith("--")]; fast = "--fast" in sys.argv
     for n in (a or ALL):
         m = ALL[n](); m.save(); print(json.dumps(checks(m), default=str)); print(faith(m))

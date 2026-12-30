@@ -33,7 +33,7 @@
   },
   {
    "name": "Jump",
-   "seconds": 1.0,
+   "seconds": 1.2333,
    "speed": 4.0,
    "steps": [],
    "enter": 0.0
@@ -66,7 +66,7 @@
   },
   {
    "name": "CarryJump",
-   "seconds": 1.0,
+   "seconds": 1.2333,
    "speed": 4.0,
    "steps": [],
    "enter": 0.0
@@ -105,7 +105,15 @@
    "enter": 0.0
   }
  ],
- "jumpLandsInMove": 0.1731,
- "jumpLandsInCarryRun": 0.1667,
- "jumpLandingSeconds": 0.516
+ "jumpLandsInMove": 0.5385,
+ "jumpLandsInCarryRun": 0.5417,
+ "jumpLandingSeconds": 0.864,
+ "takeOffInMove": [
+  0.1731,
+  0.6731
+ ],
+ "takeOffInCarryRun": [
+  0.1457,
+  0.6667
+ ]
 }

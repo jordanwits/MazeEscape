@@ -49,6 +49,8 @@ public static class JailorModelSetup
         public float jumpLandsInMove;
         public float jumpLandsInCarryRun;
         public float jumpLandingSeconds;
+        public float[] takeOffInMove;
+        public float[] takeOffInCarryRun;
 
         [Serializable]
         public class Clip
@@ -544,9 +546,9 @@ public static class JailorModelSetup
             // The prisoner hangs by the back of the collar, straight below the fist.
             serializedAi.FindProperty("carriedPlayerLocalPositionOffset").vector3Value = Vector3.zero;
             serializedAi.FindProperty("playerRootToCarryAlignPointLocal").vector3Value = new Vector3(0f, 1.5f, -0.1f);
-            // Feet land when the jump ends, not in the air: only the last few centimetres are snapped.
-            serializedAi.FindProperty("offMeshJumpLandingSnapDistance").floatValue = 0.15f;
-            serializedAi.FindProperty("offMeshJumpLandingSnapSpanFraction").floatValue = 0.02f;
+            // He flies all the way: the clip's feet meet the floor when the arc ends.
+            serializedAi.FindProperty("offMeshJumpLandingSnapDistance").floatValue = 0.05f;
+            serializedAi.FindProperty("offMeshJumpLandingSnapSpanFraction").floatValue = 0f;
             serializedAi.FindProperty("jumpClipLandingSeconds").floatValue = data.jumpLandingSeconds;
             // His feet stay on the floor and are heard when they come down.
             serializedAi.FindProperty("moveBlendSpeeds").vector2Value = blendSpeeds;
@@ -554,6 +556,9 @@ public static class JailorModelSetup
             serializedAi.FindProperty("walkClipSpeed").floatValue = data["Patrol"].speed;
             serializedAi.FindProperty("runClipSpeed").floatValue = data["Chase"].speed;
             serializedAi.FindProperty("carryClipSpeed").floatValue = data["CarryRun"].speed;
+            serializedAi.FindProperty("carryClipSeconds").floatValue = data["CarryRun"].seconds;
+            serializedAi.FindProperty("moveTakeOffPhases").vector2Value = new Vector2(data.takeOffInMove[0], data.takeOffInMove[1]);
+            serializedAi.FindProperty("carryRunTakeOffPhases").vector2Value = new Vector2(data.takeOffInCarryRun[0], data.takeOffInCarryRun[1]);
             serializedAi.FindProperty("staggerClipSpeed").floatValue = data["Stagger"].speed;
             serializedAi.FindProperty("animatorSpeedLerp").floatValue = 8f; // walk and run hold the hips differently: at 12 they jump when he brakes
             SetPhases(serializedAi, "walkStepPhases", data["Patrol"].steps);

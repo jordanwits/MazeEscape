@@ -47,7 +47,7 @@ public class JailorClothMotion : MonoBehaviour
     [SerializeField] HangingChain[] hangingChains =
     {
         new HangingChain { chainPrefix = "Strand", airDrag = 0.35f, damping = 4f, shapePull = new Vector2(0.05f, 0.012f), thickness = 0.015f },
-        new HangingChain { chainPrefix = "HoodTip", airDrag = 0.3f, damping = 7f, shapePull = new Vector2(0.22f, 0.14f), thickness = 0.02f },
+        new HangingChain { chainPrefix = "HoodTip", airDrag = 0.3f, damping = 56f, shapePull = new Vector2(0.28f, 0.18f), thickness = 0.02f },
         new HangingChain { chainPrefix = "Chain", airDrag = 0.1f, damping = 4.5f, shapePull = new Vector2(0.02f, 0.02f), thickness = 0.02f },
     };
 

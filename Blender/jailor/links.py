@@ -27,7 +27,9 @@ if __name__ == "__main__":
     best = [nearest(idle, 0, q, False) for q in cost]; enter["Patrol"] = enter["Chase"] = best[0][0] / n
     enter["CarryRun"] = nearest(ci, 0, cr, False)[0] / cr.F
     for u, m in L.items(): clips.append(dict(name=u, seconds=round((m.F if m.loop else m.F - 1) / FPS, 4), speed=m.speed, steps=steps(m) if m.loop else [], enter=round(enter.get(u, 0.), 3)))
-    j = L["Jump"].notes; k, e = nearest(L["CarryJump"], -1, cr, False); d = dict(clips=clips, jumpLandsInMove=j["end_chase_phase"], jumpLandsInCarryRun=round(k / cr.F, 4), jumpLandingSeconds=round((j["left_down"][0] + j["right_down"][0]) / 2, 3))
+    j = L["Jump"].notes; k, e = nearest(L["CarryJump"], -1, cr, False); d = dict(clips=clips, jumpLandsInMove=j["end_chase_phase"], jumpLandsInCarryRun=round(k / cr.F, 4), jumpLandingSeconds=j["lands"])
+    # a jump starts just after the left foot has come down, which happens twice in a loop: the other time is as long after that step. The left foot has steps 0 and 2
+    for u, a in (("Move", j["start_chase_phase"]), ("CarryRun", L["CarryJump"].notes["start_carry_run_frame"] / cr.F)): st = next(c for c in clips if c["name"] == ("Chase" if u == "Move" else u))["steps"]; d["takeOffIn" + u] = [round(st[0] + a - st[2], 4), round(a, 4)]
     out = sys.argv[1] if len(sys.argv) > 1 else R.C_ + "JailorClips.json"; json.dump(d, open(out, "w"), indent=1)
     for c in clips: print("  %-10s %.2fs %.1f m/s  steps %s  enter %.2f" % (c["name"], c["seconds"], c["speed"], c["steps"], c["enter"]))
     print("  best start: patrol %s, chase %s; carry jump comes out %.0f cm off carry run frame %d; %s" % (best[0], best[1], e * 100, k, {a: b for a, b in d.items() if a != "clips"}))

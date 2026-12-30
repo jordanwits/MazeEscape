@@ -11,7 +11,7 @@ import sys, json
 import numpy as np
 import motion as M
 from motion import R, X, Y, Z, IX, TH, ss, curve, mix, unit
-MUT, RUN, WALK, JUMP, ZRUN, BOMB, ZWALK = "X_Animations_Mutant_MutantWalk", "C_run", "C_walk", "C_jump", "A_Assets_Prefabs_Enemies_Dungeon_Zombie_ZombieRun", "A_Assets_Prefabs_Enemies_Carnival_Bomber_Animations_Running", "X_Animations_Mutant_ZombieWalk"
+MUT, RUN, WALK, JUMP, ZRUN, BOMB, ZWALK = "X_Animations_Mutant_MutantWalk", "C_run", "C_walk", "J_jump", "A_Assets_Prefabs_Enemies_Dungeon_Zombie_ZombieRun", "A_Assets_Prefabs_Enemies_Carnival_Bomber_Animations_Running", "X_Animations_Mutant_ZombieWalk"
 FPS = 30.0; SIDES = (("Left", 1), ("Right", -1)); TRUNK = ("Hips", "Spine", "Spine1", "Spine2", "Neck", "Head"); ARM = ("Shoulder", "Arm", "ForeArm", "Hand")
 
 # ---- small tools
@@ -224,65 +224,71 @@ CHASE_SECOND = [("Spine", X, 10.5), ("Spine", Y, 8.0), ("Spine", Z, 6.0), ("Spin
 CHASE_ARMS = [("LeftShoulder", Y, 6.2, 0.0, 0.0, 0.0), ("LeftShoulder", Z, 12.6, 0.0, 0.0, 0.0), ("LeftArm", X, -9.3, -3.5, 5.4, 6.3), ("LeftArm", Y, 10.2, -8.0, 7.7, 1.9), ("LeftArm", Z, 0.4, 3.2, 1.8, -9.1), ("LeftForeArm", Z, -36.0, 2.2, 0.6, -2.3), ("LeftForeArm", X, 0.8, 0.0, 0.0, 0.0), ("LeftHand", X, 5.3, 0.0, 0.0, 8.0), ("LeftHand", Z, 0.0, 0.0, 0.0, -7.0),
               ("RightShoulder", Y, -0.9, 0.0, 0.0, 0.0), ("RightShoulder", Z, -15.2, 0.0, 0.0, 0.0), ("RightArm", X, 12.7, -8.8, 0.2, -4.2), ("RightArm", Y, -18.2, -0.1, -6.4, 7.2), ("RightArm", Z, 4.3, 6.1, -2.2, -2.5), ("RightForeArm", Z, 26.5, 1.7, 0.4, -1.2), ("RightForeArm", X, 10.3, 0.0, 0.0, 0.0), ("RightHand", X, 21.0, 0.0, 0.0, -4.7), ("RightHand", Z, 0.0, 0.0, 0.0, -5.9)]
 
-def _air(c, a0, v0, a1, v1):
-    """the captured path c (n, k), bent by a cubic so that it leaves and arrives in place and in speed (per frame)"""
-    n = len(c) - 1; w = np.arange(n + 1) / n; h00 = 2 * w ** 3 - 3 * w ** 2 + 1; h10 = w ** 3 - 2 * w ** 2 + w; h11 = w ** 3 - w ** 2; return c + np.multiply.outer(h00, a0 - c[0]) + np.multiply.outer(h10, (v0 - (c[1] - c[0])) * n) + np.multiply.outer(1 - h00, a1 - c[-1]) + np.multiply.outer(h11, (v1 - (c[-1] - c[-2])) * n)
-def jump_signals(f, d_left):
-    """what the arm table of the jump is multiplied with: 1 all the time, the arms opening through the flight (furthest shortly before the left foot lands), and catching him after the landing"""
-    return np.ones(len(f)), curve({3: 0, d_left - 2.5: 1, d_left + 3: .15, d_left + 6: 0}, f), curve({d_left - 1: 0, d_left + 5: 1, d_left + 10: 0}, f)
-def jump(F=31, start=18, end=9, d_left=15, n_left=4):
-    """over a pit at a run: the code lifts and carries him, he throws himself. The captured running jump from the moment the left toes leave the floor: right knee up, left leg trailing, tuck, left foot down at 0.50 s, right one at 0.53 s, folds up over them and is running again.
-    Frame 0 = chase frame `start` (the left foot has just pushed off), last frame = chase frame `end` (it has just come down again). From 0.53 s on the right foot is exactly the one of the chase"""
-    ch = chase(); n = ch.F; f = np.arange(F, dtype=float); src = take(JUMP); fc = (f - (F - 1) + end); run0, run1 = resample(ch, start + f), resample(ch, fc)
-    at = curve({0: 11.2, 4: 16, 8: 21.6, 12: 27.3, d_left: 31.2, 18: 34.6, 21: 37.6, 25: 40.6, F - 1: 42}, f); m = resample(src, at); m.name = "jump"; fall = curve({0: 0, 8: 6, 14: 10, 17: 20, 20: 26, 24: 12, F - 1: 0}, f)
-    # his body under it
-    offs(m, "Hips", X, 6 + .10 * fall); offs(m, "Spine", X, 8 + .18 * fall); offs(m, "Spine1", X, 7 + .18 * fall); offs(m, "Spine2", X, 7 + .18 * fall); offs(m, "Head", X, curve({0: 0, 6: -30, 14: -34, 18: -30, 24: -12, F - 1: 0}, f))
-    sig = jump_signals(f, d_left)
-    for b, a, *c in JUMP_ARMS: offs(m, b, a, sum(k * v for k, v in zip(c, sig)))                                                                      # on the capture itself, before it is mixed: the corridor is too narrow for the runner's flying arms, he carries them ahead
-    # in and out of the run: hips first, hands last
-    late = dict(Hips=0, Spine=.5, Spine1=1, Spine2=1.5, Neck=2, Head=2.5, Shoulder=2, Arm=2.5, ForeArm=3, Hand=3.5)
-    bones = list(TRUNK) + [sd + b for b in ARM for sd, _ in SIDES] + [q for q in M.NAMES if any(w in q for w in M.FING)]; L0 = {b: local(run0, b) for b in bones}; L1 = {b: local(run1, b) for b in bones}; Lm = {b: local(m, b) for b in bones}; m.parts = {}
-    for b in bones:
-        k = late.get(b.replace("Left", "").replace("Right", ""), 3.5); w0 = 1 - ss(f / (6.0 + k)); w1 = ss((f - 17.5 - k * .8) / (F - 2 - 17.5 - k * .8)); m.parts[b] = (Lm[b], L0[b], w0, L1[b], w1); set_local(m, b, mix(mix(Lm[b], L0[b], w0), L1[b], w1))
-    h0, h1 = run0.hips, run1.hips; hc = m.hips - m.hips.mean(0); w0 = 1 - ss(f / 5.0); w1 = ss((f - 19) / (F - 2 - 19)); z = curve({0: h0[0, 2], 2: h0[0, 2] + .035, 6: 1.475, 10: 1.47, 13: 1.435, 15: 1.385, 17: 1.315, 19.5: 1.275, 22: 1.295, 25.5: 1.365, F - 1: h1[-1, 2]}, f); z = z + (h1[:, 2] - z) * ss((f - 22) / (F - 3 - 22))
-    xy = np.stack([.5 * hc[:, 0] - curve({3.4: 0, 9: .085, 13: .085, 20.5: 0}, f), .05 + .22 * hc[:, 1], z], 1); m.hips = xy + (h0 - xy) * w0[:, None] + (h1 - xy) * w1[:, None]
-    for b in ("LeftShoulder", "LeftArm", "LeftForeArm"): lag(m, b, curve({3: 0, 7: 1.6, 10: 2.2, 14: 0}, f))          # the left arm is still opening while he flies, not finished before the top
-    # legs: captured while he is in the air, nailed where he lands
+FLIGHT, SPAN, ARC = .864, 6.0, 1.26          # JailorAI carries him over a pit (3.5 m, 6 m from edge to landing) in this many seconds, up and down on a sine squared, this high: it starts and ends level, so that a frame of delay between the two does not show. The ceiling is at 4.95 m, the walls 2 m to either side
+def arc(f): return ARC * np.sin(np.pi * np.clip(np.asarray(f, float) / FPS / FLIGHT, 0, 1)) ** 2
+def jump(F=38, start=35, end=28, d_left=26, n_left=4.5, d_right=28.4, off=3.6):
+    """over a pit at a run. The captured running jump (J_jump: the one he has always had) at its own speed and nearly its full height: the left foot pushes off from the edge, the right knee is thrown up, arms wide, the left foot comes down,
+    the right one far ahead of it, he sinks into the lunge and runs on out of it. JailorAI moves him over the pit on an arc; the path of the hips is written down as the world sees it (up) and the arc is taken out again, so that the two together are one leap.
+    Frame 0 = chase frame `start` (left foot just planted), last frame = chase frame `end` (right foot about to leave). off = when the left toes leave the edge"""
+    ch = chase(); n = ch.F; f = np.arange(F, dtype=float); fc = f - (F - 1) + end; run0, run1 = resample(ch, start + f), resample(ch, fc); m = resample(take(JUMP), curve({0: 0, 4: 3.8, 13: 12.6, d_left: 25, d_right + 2: 29, F - 1: 35}, f)); m.name = "jump"; air = ss(f / 5) * (1 - ss((f - 24) / 8)); fall = curve({0: 0, 13: 0, 22: .3, 29: 1, 33: .6, F - 1: 0}, f); sink = curve({0: 0, 14: 0, 24: .15, 28: .75, 31: 1.15, 34: .7, F - 1: 0}, f)          # sink: chest and head go on down when the hips have stopped
+    crouch = curve({0: 0, 5: -.35, 10: .55, 14: 1, 18: .45, 22: -.2, 26: 0}, f)          # drawn together over the middle of the pit, opened again to reach the far side
+    # he is bent and heavy, the runner was neither: chest over the knees in the lunge, eyes on the far side, arms wide but not straight out
+    offs(m, "Hips", X, 1 * air + 6 * fall + 4 * crouch); offs(m, "Spine", X, 3 * air + 7 * fall + 6 * crouch); offs(m, "Spine1", X, 3 * air + 7 * sink + 5 * crouch); offs(m, "Spine2", X, 3 * air + 8 * sink + 4 * crouch); offs(m, "Neck", X, -2 * air - 3 * sink - 9 * crouch); offs(m, "Head", X, -5 * air - 9 * sink - 17 * crouch)
+    for sd, g in SIDES: offs(m, sd + "Arm", Y, g * 13 * air); offs(m, sd + "ForeArm", Z, g * -12 * air)
+    late = dict(Hips=0, Spine=.3, Spine1=.6, Spine2=.9, Neck=1.2, Head=1.5, Shoulder=1, Arm=1.2, ForeArm=1.6, Hand=2)          # out of the run and into it again: hips first, hands last
+    for b in list(TRUNK) + [sd + b for b in ARM for sd, _ in SIDES] + [q for q in M.NAMES if any(w in q for w in M.FING)]:
+        k = late.get(b.replace("Left", "").replace("Right", ""), 2); w1 = ss((f - 29.5 - .7 * k) / (F - 1 - 29.5 - .7 * k)); set_local(m, b, mix(mix(local(m, b), local(run0, b), 1 - ss(f / ((7 if b in TRUNK else 4.5) + k))), local(run1, b), w1))
+    for b, n_ in (("Neck", 10), ("Head", 11)):          # the chest straightens within a few frames; his eyes stay where he is going
+        D = m.D[:, IX[b]].copy(); D[:n_] = mix(np.repeat(D[:1], n_, 0), np.repeat(D[n_:n_ + 1], n_, 0), ss(np.arange(n_) / float(n_))); m.turn(b, D @ m.D[:, IX[b]].transpose(0, 2, 1))
+    h0, h1 = run0.hips, run1.hips; hc = m.hips - m.hips.mean(0); w0, w1 = 1 - ss(f / 4), ss((f - 30) / (F - 1 - 30))
+    up = curve({0: h0[0, 2], 1: h0[0, 2] + .01, 2: 1.45, 3: 1.67, 4: 1.94, 5: 2.21, 6: 2.46, 8: 2.88, 10: 3.18, 12: 3.35, 13.7: 3.40, 16: 3.32, 18: 3.12, 20: 2.80, 22: 2.36, 24: 1.86, 25: 1.61, 26: 1.40, 27: 1.245, 28: 1.14, 29: 1.08, 30: 1.06, 31.5: 1.085, 34: 1.27, F - 1: h1[-1, 2]}, f)
+    xy = np.stack([.6 * hc[:, 0], curve({0: h0[0, 1], 2: h0[0, 1] + .10, 4: h0[0, 1] + .15, 13: .14, 22: .15, 25.9: .17, 28: .05, 30: -.01, 33: -.01, F - 1: h1[-1, 1]}, f), up - arc(f)], 1); m.hips = xy; m.hips[:, 0] += (h0[:, 0] - xy[:, 0]) * w0 + (h1[:, 0] - xy[:, 0]) * w1
     for sd, _ in SIDES:
-        for b in ("UpLeg", "Leg", "Foot", "ToeBase"): b = sd + b; w0 = 1 - ss(f / 8.0); set_local(m, b, mix(local(m, b), local(run0, b), w0))
-    H = m.heads(); feet = {}
-    for sd, g in SIDES:
-        i = IX[sd + "Foot"]; rf = ch.feet[sd]; q = (np.round(fc).astype(int)) % n; A = np.empty((F, 3)); DF = np.empty((F, 3, 3)); DT = DF.copy(); P = np.zeros(F); dn = np.zeros(F, bool); cap = np.degrees(np.arcsin(np.clip((m.D[:, i] @ M.sole(sd)["dir"])[:, 2], -1, 1))); hd = M.foot_yaw(m.D[:, i]); yaw = M.foot_yaw(rf["foot"])[(ch.plan[sd][0]["n0"] + 5) % n]
-        k = start; a0, v0 = rf["ankle"][k], rf["ankle"][k + 1] - rf["ankle"][k]; p0, pv0 = rf["pitch"][k], rf["pitch"][k + 1] - rf["pitch"][k]
-        def fly(k0, k1, a0, v0, a1, v1, p0, pv0, p1, pv1, y0, y1, clear=.02, fold=.66, even=(6, 8)):                       # fold: his thick leg does not fold tighter than about 60 degrees. even: rounds of evening out on the first frames, so that the leg is gathered up and not snatched
-            k = np.arange(k0, k1 + 1); p = _air(H[k, i], a0, v0, a1, v1); hj = H[k, IX[sd + "UpLeg"]]; r = np.linalg.norm(p - hj, axis=1); p[1:-1] = (hj + (p - hj) * (np.logaddexp(r / .10, fold / .10) * .10 / r)[:, None])[1:-1]
-            for _ in range(even[0]): p[1:-1] += ((p[:-2] + p[2:]) / 2 - p[1:-1]) * (.5 * (1 - ss((k[1:-1] - k0 - even[1]) / 4.0)) * ss((k[1:-1] - k0) / 3.0))[:, None]
-            pp = np.maximum(_air(cap[k], p0, pv0, p1, pv1), -68); w = (k - k0) / (k1 - k0); yw = y0 + (y1 - y0) * ss(w) + np.clip(hd[k] - np.interp(w, [0, 1], [hd[k0], hd[k1]]), -12, 12); pt = pp + 16 * (1 - ss(w / .4)) * (pp < -10); fd, td = foot_turn(sd, yw, pp), foot_turn(sd, yw, pt); lo = np.array([_sole_pts(sd, a, b)[:, 2].min() for a, b in zip(fd, td)]) + p[:, 2]; p[1:-1, 2] += np.maximum(clear * np.minimum(1, 4 * np.minimum(w, 1 - w)) - lo, 0)[1:-1]
-            A[k], DF[k], DT[k], P[k] = p, fd, td, pp
-        def run_on(k):
-            A[k], DF[k], DT[k], P[k] = rf["ankle"][q[k]], rf["foot"][q[k]], rf["toe"][q[k]], rf["pitch"][q[k]]; dn[k] = rf["down"][q[k]]
-        yb = M.foot_yaw(rf["foot"])[k]
+        for b in ("UpLeg", "Leg", "Foot", "ToeBase"): b = sd + b; set_local(m, b, mix(mix(local(m, b), local(run0, b), 1 - ss(f / 4)), local(run1, b), ss((f - 31) / (F - 1 - 31))))
+    m.turn("LeftArm", R(Z, curve({4: 0, 12: -27, 20: -24, 28: 0}, f)))          # the corridors are 4 m wide: this hand reaches ahead instead of into the wall
+    H = m.heads(); feet = {}; q = np.round(fc).astype(int) % n; down_ = np.array((0, 0, 1.)); v_edge = SPAN / FLIGHT; rise = lambda k: (arc(k + .02) - arc(k - .02)) / .04
+    apart = dict(Left=np.stack([0 * f, curve({4: 0, 9: .34, 13: .30, 17: .10, 21: -.06, d_left: 0}, f), curve({4: 0, 8: -.06, 12: .10, 16: .16, 20: -.02, d_left: 0}, f)], 1), Right=np.stack([0 * f, curve({3: 0, 8: -.08, 13: -.12, 18: -.30, 23: -.16, 28: 0}, f), curve({3: 0, 8: .10, 13: .16, 18: .02, 23: -.10, 28: 0}, f)], 1))          # the left leg trails, folds under him and reaches for the floor; the right knee goes up and its foot kicks ahead
+    def path(sd, g):
+        i = IX[sd + "Foot"]; A = np.empty((F, 3)); DF = np.empty((F, 3, 3)); DT = DF.copy(); P = np.zeros(F); dn = np.zeros(F, bool); rf = ch.feet[sd]; cap = np.degrees(np.arcsin(np.clip((m.D[:, i] @ M.sole(sd)["dir"])[:, 2], -1, 1))); hd = M.foot_yaw(m.D[:, i]); run_yaw = M.foot_yaw(rf["foot"])
+        def fly(k0, k1, a0, v0, a1, v1, p0, pv0, p1, pv1, y0, y1, first, last, ease=(6, 7), clear=.02, fold=.64, droop=-66):
+            """from (k0, a0) to (k1, a1), times need not be frames; the captured path about the hips in between"""
+            t = np.r_[k0, np.arange(int(np.floor(k0)) + 1, int(np.ceil(k1))), k1]; at = lambda c: np.stack([np.interp(t, f, c[:, j]) for j in range(c.shape[1])], 1); w = (t - k0) / (k1 - k0); T = k1 - k0
+            e0, e1 = min(ease[0], T), min(ease[1], T); u = np.clip((t - k0) / e0, 0, 1); z = np.clip((k1 - t) / e1, 0, 1); hold = lambda x: 2 * x ** 3 - 3 * x ** 2 + 1; push = lambda x: x ** 3 - 2 * x ** 2 + x          # only the first and the last frames are bent to where the foot leaves and lands
+            bend = lambda c, x0, u0, x1, u1: c + np.multiply.outer(hold(u), x0 - c[0]) + np.multiply.outer(push(u), (u0 - (c[1] - c[0]) / (t[1] - t[0])) * e0) + np.multiply.outer(hold(z), x1 - c[-1]) - np.multiply.outer(push(z), (u1 - (c[-1] - c[-2]) / (t[-1] - t[-2])) * e1)
+            p = bend(at(H[:, i]) + at(apart[sd]), a0, v0, a1, v1); hj = at(H[:, IX[sd + "UpLeg"]]); r = np.linalg.norm(p - hj, axis=1); p[1:-1] = (hj + (p - hj) * (np.logaddexp(r / .10, fold / .10) * .10 / r)[:, None])[1:-1]
+            pp = np.clip(bend(np.interp(t, f, cap), p0, pv0, p1, pv1), droop, 34); yw = y0 + (y1 - y0) * ss(w) + np.clip(np.interp(t, f, hd) - np.interp(w, [0, 1], np.interp([k0, k1], f, hd)), -12, 12); pt = pp + 14 * (1 - ss(w / .4)) * (pp < -10); fd, td = foot_turn(sd, yw, pp), foot_turn(sd, yw, pt)
+            lo = np.array([_sole_pts(sd, a, b)[:, 2].min() for a, b in zip(fd, td)]) + p[:, 2] + arc(t); p[1:-1, 2] += np.maximum(clear * np.minimum(1, np.minimum(w / .15, (1 - w) / .1)) - lo, 0)[1:-1]
+            for j in range(len(t)):
+                if first <= t[j] <= last and abs(t[j] - round(t[j])) < 1e-6: k = int(round(t[j])); A[k], DF[k], DT[k], P[k] = p[j], fd[j], td[j], pp[j]
+        def nail(k0, k1, speed, a, yaw, pitch, up_):
+            """on the floor from k0 to k1; up_ = 1 while the arc is already lifting him"""
+            k = np.arange(int(np.ceil(k0)), int(np.floor(k1)) + 1); t = np.r_[k, k1, k1 - .02, k0, k0 + .02]; ad, d, u, p, _ = nailed(sd, np.maximum(t - k0, 0) / FPS, (k1 - k0) / FPS, speed, a[1], a[0], yaw, np.interp(t, *zip(*pitch.items()))); ad[:, 2] -= up_ * arc(t); m_ = len(k); A[k], DF[k], DT[k], P[k] = ad[:m_], d[:m_], u[:m_], p[:m_]; dn[k] = True
+            return dict(a1=ad[m_], v1=(ad[m_] - ad[m_ + 1]) / .02, p1=p[m_], pv1=(p[m_] - p[m_ + 1]) / .02, a0=ad[m_ + 2], v0=(ad[m_ + 3] - ad[m_ + 2]) / .02, p0=p[m_ + 2])
+        s = start; e = end; ve = rf["ankle"][e] - rf["ankle"][e - 1]
         if g > 0:
-            t = np.r_[np.arange(n_left + 1), n_left - .02] / FPS; pit = np.interp(t * FPS, [0, 1, 2, 3, 4], [5, 0, 0, -9, -30]); a, d, u, p, pq = nailed(sd, t, n_left / FPS, 4.0, -.25, .30, yaw - 4, pit); k = d_left + np.arange(n_left + 1); up = d_left + n_left; td = F - 1 - end + ch.plan[sd][0]["n0"]
-            fly(0, d_left, a0, v0, a[0], np.array((0, 1.6, -2.0)) / FPS, p0, pv0, 5.0, -3.0, yb, yaw - 4); fly(up, td, a[-2], (a[-2] - a[-1]) / .02, rf["ankle"][q[td]], np.array((0, 1.4, -1.0)) / FPS, p[-2], -8.0, rf["pitch"][q[td]], -4.0, yaw - 4, yaw, even=(3, 2)); A[k], DF[k], DT[k], P[k] = a[:-1], d[:-1], u[:-1], p[:-1]; dn[k] = True; run_on(np.arange(td, F))
+            y0, y1 = run_yaw[s], run_yaw[e]; a = nail(0, off, v_edge, rf["ankle"][s] * (1, 1, 0), y0, {0: rf["pitch"][s], 1: -1, 2: -10, 3: -31, off: -48}, 1); dn[:int(off) + 1] = True
+            b = nail(d_left, d_left + n_left, 4.0, np.array((.20, .25, 0)), y0 - 2, {d_left: -16, d_left + 1: -9, d_left + 2: -14, d_left + 3: -26, d_left + n_left: -48}, 0)
+            lift = np.array((0, .5, 0)) * a["v1"] + np.array((0, 0, 1.18)) * (np.interp(off + .5, f, m.hips[:, 2]) - np.interp(off - .5, f, m.hips[:, 2])); fly(off, d_left, a["a1"], lift, b["a0"], np.array((0, 2.6, -1.2)) / FPS, a["p1"], -6.0, b["p0"], 2.0, y0, y0 - 2, off, d_left - 1, ease=(7, 7)); fly(d_left + n_left, F - 1, b["a1"], b["v1"], rf["ankle"][e], ve, b["p1"], -7.0, rf["pitch"][e], rf["pitch"][e] - rf["pitch"][e - 1], y0 - 2, y1, d_left + n_left, F - 1, ease=(9, 9))
         else:
-            d_right = d_left + 1; run_on(np.arange(d_right, F)); fly(0, d_right, a0, v0, A[d_right].copy(), np.array((0, 1.4, -2.2)) / FPS, p0, pv0, P[d_right], -4.0, yb, yaw); run_on(np.arange(d_right, F))
+            y0, y1 = run_yaw[s], run_yaw[ch.plan[sd][0]["n0"].__int__() + 5]; age = F - 1 - d_right; b = nail(d_right, F - 1, 4.0, np.array((ch.plan[sd][0]["x"], rf["ankle"][e][1] - 4.0 / FPS * age + .035, 0)), y1, {d_right: 22, d_right + 1: 9, d_right + 2: 1, d_right + 2.6: 0, F - 5: 0, F - 4: -3, F - 3: -9, F - 2: -17, F - 1: rf["pitch"][e]}, 0)
+            fly(0, d_right, rf["ankle"][s], rf["ankle"][s + 1] - rf["ankle"][s] - down_ * rise(0) * .5, b["a0"], np.array((0, 3.0, -1.6)) / FPS, rf["pitch"][s], rf["pitch"][s + 1] - rf["pitch"][s], b["p0"], 1.0, y0, y1, 0, d_right, ease=(6, 7))
+            for k in range(F - 7, F):          # the last frames on the floor turn into the chase's own
+                w = float(ss((k - (F - 8)) / 6.0)); A[k] = A[k] * (1 - w) + rf["ankle"][q[k]] * w; DF[k], DT[k] = (mix(a[k:k + 1], rf[b][q[k]][None], w)[0] for a, b in ((DF, "foot"), (DT, "toe"))); P[k] += (rf["pitch"][q[k]] - P[k]) * w; A[k, 2] = -_sole_pts(sd, DF[k], DT[k])[:, 2].min() + w * (rf["ankle"][q[k], 2] + _sole_pts(sd, rf["foot"][q[k]], rf["toe"][q[k]])[:, 2].min())
         feet[sd] = dict(ankle=A, foot=DF, toe=DT, down=dn, pitch=P)
-    m.feet = feet; m.speed = 4.0; kn0, kn1 = [{sd: ch.kn[sd][np.round(q).astype(int) % n] for sd, _ in SIDES} for q in (start + f, fc)]; kn = knees_out(m); kn = {sd: kn0[sd] * (1 - ss(f / 6)) + (kn[sd] + 6) * ss(f / 6) * (1 - ss((f - 18) / 11)) + kn1[sd] * ss((f - 18) / 11) + ch.knee_more[sd] * ((1 - ss(f / 6)) + ss((f - 18) / 11)) for sd, _ in SIDES}
-    m.ceil = ceiling(m, .985, False); m.hips[1:-1, 2] = softmin(m.hips[:, 2], m.ceil, .02)[1:-1]; solve_legs(m, kn)
-    live = 1 - np.maximum(1 - ss(f / 4), ss((f - 24) / 5)); q = m.copy(); q.feet = None
-    live_fingers(q, "Left", curve({3: 0, 8: 4, 13.5: 24, 17: 8, 21: 0}, f), 14); live_fingers(q, "Right", curve({3: 0, 8.5: 18, 13: 10, 18: 0}, f), 14)          # the claws spread at the end of each reach, the right one first
+    for sd, g in SIDES: path(sd, g)
+    m.feet = feet; m.speed = 4.0; kn0, kn1 = [{sd: ch.kn[sd][np.round(z).astype(int) % n] + ch.knee_more[sd] for sd, _ in SIDES} for z in (start + f, fc)]; kn = knees_out(m); kn = {sd: kn0[sd] * (1 - ss(f / 5)) + ((kn[sd] + 5) * ss(f / 5)) * (1 - ss((f - 29) / 8)) + kn1[sd] * ss((f - 29) / 8) for sd, _ in SIDES}
+    m.want = m.hips[:, 2].copy(); m.ceil = ceiling(m, .985, False); m.hips[1:-1, 2] = softmin(m.hips[:, 2], m.ceil, .015)[1:-1]; solve_legs(m, kn)
+    live = ss(f / 4) * (1 - ss((f - 29) / 7)); z = m.copy(); z.feet = None
+    live_fingers(z, "Left", curve({3: 0, 9: 16, 20: 22, 28: 10, 33: 0}, f), 14); live_fingers(z, "Right", curve({3: 0, 8: 18, 20: 20, 28: 12, 33: 0}, f), 14)          # the claws spread in the air
     for b in M.NAMES:
-        if any(w in b for w in M.FING): m.set_local(b, mix(m.local(b), q.local(b), live))
+        if any(w in b for w in M.FING): m.set_local(b, mix(m.local(b), z.local(b), live))
     for k, e in ((0, start), (F - 1, end)): m.D[k], m.hips[k] = ch.D[e], ch.hips[e]
-    m.notes = dict(source=JUMP, start_chase_frame=start, end_chase_frame=end, start_chase_phase=round(start / n, 4), end_chase_phase=round(end / n, 4), left_down=[round(d_left / FPS, 3), round((d_left + n_left) / FPS, 3)], right_down=[round((d_left + 1) / FPS, 3), round((d_left + 1 + ch.plan["Right"][1]["nd"]) / FPS, 3)], landing_floor_speed=4.0, takeoff_floor_speed=7.0, leg_reach_error_mm=m.notes["leg_reach_error_mm"]); m.floor = np.r_[0, np.cumsum(np.where(f[1:] <= d_left, 7.0, 4.0))] / FPS; return clean(m)
-JUMP_ARMS = [("LeftShoulder", Y, 12.9, 0.0, 0.0, 0.0), ("LeftShoulder", Z, -3.5, -7.4, 0.0, 0.0), ("LeftArm", X, -1.7, -8.6, -4.1, 0.0), ("LeftArm", Y, 14.7, 10.4, 5.2, 0.0), ("LeftArm", Z, -97.6, -5.0, 3.4, 0.0), ("LeftForeArm", Z, 28.7, 31.2, -2.1, 0.0), ("LeftHand", X, -1.4, 0.0, 0.0, 0.0), ("LeftHand", Z, 2.0, 14.0, 0.0, 0.0), ("LeftHand", Y, 0.3, 0.0, 0.0, 0.0),
-              ("RightShoulder", Y, -5.3, 0.0, 0.0, 0.0), ("RightShoulder", Z, 3.1, 0.0, 0.0, 0.0), ("RightArm", X, -0.5, -5.1, -5.2, 0.0), ("RightArm", Y, -4.5, 6.1, 1.3, 0.0), ("RightArm", Z, 38.2, -8.7, -9.0, 0.0), ("RightForeArm", Z, 25.9, -22.2, 1.7, 0.0), ("RightHand", X, -0.2, 0.0, 0.0, 0.0), ("RightHand", Z, 0.0, 0.0, 0.0, 0.0), ("RightHand", Y, 0.0, 0.0, 0.0, 0.0)]
+    m.notes = dict(source=JUMP, start_chase_frame=start, end_chase_frame=end, start_chase_phase=round(start / n, 4), end_chase_phase=round(end / n, 4), left_off=round(off / FPS, 3), left_down=[round(d_left / FPS, 3), round((d_left + n_left) / FPS, 3)], right_down=[round(d_right / FPS, 3), round((F - 1) / FPS, 3)], lands=FLIGHT, landing_floor_speed=4.0, takeoff_floor_speed=round(v_edge, 3), leg_reach_error_mm=m.notes["leg_reach_error_mm"], hips_lowered_mm=round(float((m.want - m.hips[:, 2])[1:-1].max() * 1e3), 1)); return m
 
 ALL = dict(patrol=patrol, chase=chase, jump=jump)
 
 if __name__ == "__main__":
-    M.RAW = True
+    M.AS_MADE = True
     import strip
     a = [q for q in sys.argv[1:] if not q.startswith("--")]
     for n in (a or ALL):
