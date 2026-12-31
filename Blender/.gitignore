@@ -1,6 +1,13 @@
 # working files of the character pipeline: large, and rebuilt by the scripts in drifter/
 /drifter/cache/
+/nurse/cache/
+/nurse/game/cache/
+/textures/nurse/game/part/
 # high-poly sculpts are over the 100 MB limit GitHub sets for one file
 /*_HighPoly.blend
 # downloaded CC0 sources (Blender human base meshes, Poly Haven fabrics)
 /source_cc0/
+# what the compiler leaves beside kit.dll
+/nurse/kit/*.obj
+/nurse/kit/*.lib
+/nurse/kit/*.exp
