@@ -100,6 +100,12 @@ public class SecurityGuardAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     [SerializeField] float groundedStickDown = 2f;
     [SerializeField] float targetNavMeshSampleRadius = 3f;
 
+    [Header("Keeping off the walls")]
+    [Tooltip("Room (m) he leaves between his body and the walls wherever he walks, corners included. In a hall too narrow for it he takes the middle.")]
+    [SerializeField, Min(0f)] float wallGap = 0.9f;
+    [Tooltip("Closing in on a player he takes the straight line: the gap shrinks from the first of these distances (m) and is gone at the second.")]
+    [SerializeField] Vector2 wallGapChaseFade = new Vector2(6f, 2.5f);
+
     [Header("Patrol")]
     [Tooltip("Random reachable points are picked within this radius of his current position.")]
     [SerializeField] float patrolPointRadius = 26f;
@@ -302,8 +308,11 @@ public class SecurityGuardAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     // Patrol / investigate
     Vector3 _patrolDestination;
     bool _hasPatrolDestination;
-    float _patrolNoProgressTimer;
-    float _patrolPreviousRemainingDistance;
+    float _noProgressTimer;
+    Vector3 _progressPosition;
+    float _nextPatrolPickTime;
+    NavMeshPath _patrolPathScratch;
+    HunterPathSteering _pathSteering;
     Vector3 _investigatePoint;
     float _investigateDwellEndTime = -1f;
     float _investigateScanNextTurnTime;
@@ -429,6 +438,12 @@ public class SecurityGuardAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         TrySnapToNavMesh();
     }
 
+    void Start()
+    {
+        if (!IsNetworkClient)
+            OpenDoorObstacle.EnsureOnAllDoors(); // or he walks into the leaves of the doors he left open
+    }
+
     void Update()
     {
         // A corpse does nothing: no senses, no movement, no audio watchers. The Death state holds its
@@ -494,6 +509,8 @@ public class SecurityGuardAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         _suppressMovementFacing = false;
         if (_state == GuardState.Patrol || _state == GuardState.Investigate || _state == GuardState.Chase)
             UpdateDoorHandling(ref desiredHorizontalVelocity);
+        else
+            _backOffDoor = null; // a fight came up; he is not to open it later from wherever that ends
 
         ApplyMovement(desiredHorizontalVelocity);
         UpdateAnimatorParameters();
@@ -797,7 +814,6 @@ public class SecurityGuardAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     {
         _state = GuardState.Patrol;
         _hasPatrolDestination = false;
-        _patrolNoProgressTimer = 0f;
     }
 
     Vector3 UpdatePatrol()
@@ -810,59 +826,100 @@ public class SecurityGuardAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         navMeshAgent.speed = patrolSpeed;
         navMeshAgent.stoppingDistance = Mathf.Max(0.2f, patrolArrivalDistance * 0.8f);
 
-        if (!_hasPatrolDestination && !TryPickPatrolDestination())
-            return Vector3.zero;
-
-        if (!navMeshAgent.pathPending)
+        bool heldUp = false;
+        if (_hasPatrolDestination && !navMeshAgent.pathPending)
         {
+            heldUp = IsHeldUp();
             bool badPath = !navMeshAgent.hasPath
                 || navMeshAgent.pathStatus == NavMeshPathStatus.PathInvalid
                 || navMeshAgent.pathStatus == NavMeshPathStatus.PathPartial;
-            if (badPath || navMeshAgent.remainingDistance <= patrolArrivalDistance)
-            {
+            if (heldUp || badPath || navMeshAgent.remainingDistance <= patrolArrivalDistance)
                 _hasPatrolDestination = false;
-                return Vector3.zero;
-            }
-
-            float remaining = navMeshAgent.remainingDistance;
-            bool noProgress = navMeshAgent.velocity.magnitude < 0.05f
-                && _patrolPreviousRemainingDistance - remaining < 0.05f;
-            _patrolNoProgressTimer = noProgress ? _patrolNoProgressTimer + Time.deltaTime : 0f;
-            _patrolPreviousRemainingDistance = remaining;
-            if (_patrolNoProgressTimer >= patrolStuckSeconds)
-            {
-                _patrolNoProgressTimer = 0f;
-                _hasPatrolDestination = false;
-                return Vector3.zero;
-            }
         }
 
-        Vector3 patrolVelocity = ClampedDesiredVelocity(patrolSpeed);
+        // The next spot is picked in the same frame, so he walks on instead of stopping at each one.
+        if (!_hasPatrolDestination && !TryPickPatrolDestination(turnRound: heldUp))
+        {
+            _intendedMoveSpeed = 0f;
+            return Vector3.zero;
+        }
+
+        Vector3 patrolVelocity = SteerAlongPath(patrolSpeed, wallGap);
         _intendedMoveSpeed = patrolVelocity.magnitude;
         return patrolVelocity;
     }
 
-    bool TryPickPatrolDestination()
+    /// <summary>
+    /// True once he has not got anywhere for <see cref="patrolStuckSeconds"/>. Goes by where he really is: the agent's own
+    /// velocity stays at walking speed while his body stands against something the NavMesh knows nothing about.
+    /// </summary>
+    bool IsHeldUp()
     {
-        for (int attempt = 0; attempt < 6; attempt++)
+        const float progressMeters = 0.5f;
+        Vector3 moved = transform.position - _progressPosition;
+        moved.y = 0f;
+        if (moved.sqrMagnitude > progressMeters * progressMeters || _swingWaitDoor != null)
+        {
+            ResetProgress();
+            return false;
+        }
+
+        _noProgressTimer += Time.deltaTime;
+        return _noProgressTimer >= patrolStuckSeconds;
+    }
+
+    void ResetProgress()
+    {
+        _progressPosition = transform.position;
+        _noProgressTimer = 0f;
+    }
+
+    /// <summary>
+    /// A random spot he can walk to, away from the walls. He goes on ahead if any of the tries allows it, and turns round
+    /// where the hall ends, or with <paramref name="turnRound"/> because the way ahead is blocked.
+    /// </summary>
+    bool TryPickPatrolDestination(bool turnRound)
+    {
+        const int attempts = 8;
+        const float retrySeconds = 0.25f;
+        if (Time.time < _nextPatrolPickTime)
+            return false;
+
+        _patrolPathScratch ??= new NavMeshPath();
+        Vector3 facing = transform.forward * (turnRound ? -1f : 1f);
+        Vector3 best = Vector3.zero;
+        float bestAhead = float.MinValue;
+        for (int attempt = 0; attempt < attempts && bestAhead < -0.3f; attempt++)
         {
             Vector2 flat = Random.insideUnitCircle * patrolPointRadius;
             Vector3 candidate = transform.position + new Vector3(flat.x, 0f, flat.y);
             if (!NavMesh.SamplePosition(candidate, out NavMeshHit hit, 4f, NavMesh.AllAreas))
                 continue;
-            if (Vector3.Distance(hit.position, transform.position) < patrolArrivalDistance * 2f)
+
+            Vector3 spot = HunterPathSteering.AwayFromWalls(navMeshAgent, hit.position, BodyRadius + wallGap);
+            if (Vector3.Distance(spot, transform.position) < patrolArrivalDistance * 2f)
                 continue;
-            if (!navMeshAgent.SetDestination(hit.position))
+            if (!NavMesh.CalculatePath(navMeshAgent.nextPosition, spot, navMeshAgent.areaMask, _patrolPathScratch)
+                || _patrolPathScratch.status != NavMeshPathStatus.PathComplete)
                 continue;
 
-            _patrolDestination = hit.position;
-            _hasPatrolDestination = true;
-            _patrolNoProgressTimer = 0f;
-            _patrolPreviousRemainingDistance = float.MaxValue;
-            return true;
+            float ahead = Vector3.Dot(facing, HunterPathSteering.SetOffDirection(_patrolPathScratch));
+            if (ahead <= bestAhead)
+                continue;
+            bestAhead = ahead;
+            best = spot;
         }
 
-        return false;
+        if (bestAhead < -1.5f || !navMeshAgent.SetDestination(best))
+        {
+            _nextPatrolPickTime = Time.time + retrySeconds;
+            return false;
+        }
+
+        _patrolDestination = best;
+        _hasPatrolDestination = true;
+        ResetProgress();
+        return true;
     }
 
     void EnterInvestigate(Vector3 point)
@@ -870,7 +927,8 @@ public class SecurityGuardAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         _state = GuardState.Investigate;
         _investigatePoint = point;
         _investigateDwellEndTime = -1f;
-        _investigateAbortTime = Time.time + 15f; // unreachable point → give up and dwell where he is
+        _investigateAbortTime = Time.time + 40f; // safety net; what blocks his way ends it sooner (IsHeldUp)
+        ResetProgress();
         _nextInvestigateRepathTime = 0f;
         _hasPatrolDestination = false;
         // Any ordinary investigate walks; only LureToNoise re-arms the override, immediately after this.
@@ -943,10 +1001,11 @@ public class SecurityGuardAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             flatToPoint.y = 0f;
             bool arrived = flatToPoint.magnitude <= investigateArrivalDistance
                 || (!navMeshAgent.pathPending && navMeshAgent.hasPath && navMeshAgent.remainingDistance <= investigateArrivalDistance)
+                || IsHeldUp()
                 || Time.time >= _investigateAbortTime;
             if (!arrived)
             {
-                Vector3 approachVelocity = ClampedDesiredVelocity(InvestigateMoveSpeed);
+                Vector3 approachVelocity = SteerAlongPath(InvestigateMoveSpeed, wallGap);
                 _intendedMoveSpeed = approachVelocity.magnitude;
                 return approachVelocity;
             }
@@ -1096,7 +1155,10 @@ public class SecurityGuardAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
 
         // Intended speed reflects what he's actually doing, so the animator can settle into the
         // fight-stance idle when the advance has fully closed instead of walking in place.
-        Vector3 chaseVelocity = ClampedDesiredVelocity(moveSpeed);
+        // Within reach of a fight he answers every step of theirs at once; the smooth line is for getting there.
+        Vector3 chaseVelocity = _engagedWalk || distanceToTarget <= wallGapChaseFade.y
+            ? ClampedDesiredVelocity(moveSpeed)
+            : SteerAlongPath(moveSpeed, ChaseWallGap(distanceToTarget));
         _intendedMoveSpeed = chaseVelocity.magnitude;
 
         // Face the body he's looming over so the wait reads as watching, not standing around.
@@ -1802,6 +1864,7 @@ public class SecurityGuardAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         EndAttackDrive();
         EndHurricaneCapsule();
         ClearTarget();
+        _backOffDoor = null;
 
         if (navMeshAgent != null && navMeshAgent.enabled && navMeshAgent.isOnNavMesh)
         {
@@ -2007,43 +2070,48 @@ public class SecurityGuardAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             _swingWaitDoor = null;
         }
 
+        // Stepping back from a leaf that opens towards him, until he is out of its arc. If his back is to a wall and he
+        // cannot clear it in time, he shoves it open anyway rather than stand in the doorway forever.
+        if (_backOffDoor != null)
+        {
+            bool stillShut = !_backOffDoor.IsOpen && !_backOffDoor.IsLocked && !_backOffDoor.IsBusy;
+            if (stillShut && Time.time < _backOffDeadline && TryGetSwingEscapeVelocity(out Vector3 back))
+            {
+                desiredHorizontalVelocity = back;
+                _intendedMoveSpeed = back.magnitude;
+                _suppressMovementFacing = true;
+                return;
+            }
+
+            HingeInteractDoor cleared = _backOffDoor;
+            _backOffDoor = null;
+            if (stillShut)
+                OpenDoorAndWait(cleared, waitForSwing: true);
+            return;
+        }
+
         if (Time.time < _nextDoorProbeTime)
             return;
         _nextDoorProbeTime = Time.time + doorProbeInterval;
 
         HingeInteractDoor door = FindClosedDoorAhead(desiredHorizontalVelocity);
         if (door == null)
-        {
-            _backOffDoor = null;
             return;
-        }
 
         bool hasSweep = door.TryGetSwingSweep(out _swingCenter, out _swingRadius);
         if (hasSweep && IsInsideSwingArc())
         {
-            if (_backOffDoor != door)
-            {
-                _backOffDoor = door;
-                _backOffDeadline = Time.time + doorBackOffMaxSeconds;
-            }
-
-            // Step out of the arc and pull it open from there. If his back is to a wall and he cannot
-            // clear it in time, he shoves it open anyway rather than stand in the doorway forever.
-            if (Time.time < _backOffDeadline && TryGetSwingEscapeVelocity(out Vector3 escape))
-            {
-                desiredHorizontalVelocity = escape;
-                _intendedMoveSpeed = escape.magnitude;
-                _suppressMovementFacing = true;
-                _nextDoorProbeTime = Time.time + Mathf.Min(doorProbeInterval, 0.1f);
-                return;
-            }
+            _backOffDoor = door;
+            _backOffDeadline = Time.time + doorBackOffMaxSeconds;
+            return;
         }
 
-        _backOffDoor = null;
-        if (!door.ServerAiOpenIfUnlocked())
-            return;
+        OpenDoorAndWait(door, hasSweep);
+    }
 
-        if (!hasSweep)
+    void OpenDoorAndWait(HingeInteractDoor door, bool waitForSwing)
+    {
+        if (!door.ServerAiOpenIfUnlocked() || !waitForSwing)
             return;
 
         _swingWaitDoor = door;
@@ -2264,6 +2332,24 @@ public class SecurityGuardAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             animator.SetFloat(strideRateParameter, rate);
         }
     }
+
+    /// <summary>Velocity along the agent's path, led down the middle of the halls (<see cref="HunterPathSteering"/>).</summary>
+    Vector3 SteerAlongPath(float maxSpeed, float gap)
+    {
+        float currentSpeed = new Vector2(_horizontalVelocity.x, _horizontalVelocity.z).magnitude;
+        // Three guards patrol the same halls and none of them has right of way, so he walks round the others.
+        _pathSteering ??= new HunterPathSteering(LayerMask.GetMask("Enemy"));
+        return _pathSteering.Steer(navMeshAgent, transform, currentSpeed, maxSpeed, BodyRadius, gap);
+    }
+
+    /// <summary>Right behind a player the straight line counts for more than the distance from the wall.</summary>
+    float ChaseWallGap(float distanceToTarget) =>
+        wallGap * Mathf.InverseLerp(wallGapChaseFade.y, wallGapChaseFade.x, distanceToTarget);
+
+    /// <summary>World radius of his capsule.</summary>
+    float BodyRadius =>
+        (characterController != null ? characterController.radius : 0.3f)
+        * Mathf.Max(0.01f, transform.lossyScale.x, transform.lossyScale.z);
 
     Vector3 ClampedDesiredVelocity(float maxSpeed)
     {

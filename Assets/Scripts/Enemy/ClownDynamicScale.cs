@@ -147,6 +147,14 @@ public class ClownDynamicScale : NetworkBehaviour
     int _swingStateHash;
     float _hunchShare = 1f;
 
+    /// <summary>The NavMesh is baked for this headroom (m): where there is less, nobody walks.</summary>
+    const float LowestPassage = 2f;
+    /// <summary>Lintels up to this far (m) outside his capsule shorten it.</summary>
+    const float LintelReach = 0.35f;
+    const int LintelDirections = 8;
+    /// <summary>He begins to duck this long (s) before a low doorway, about the time his size needs to change.</summary>
+    const float DuckAheadSeconds = 0.7f;
+
     const float HunchShareSeconds = 0.2f;
     const float SettleSeconds = 0.5f;
     bool _settling;
@@ -265,6 +273,15 @@ public class ClownDynamicScale : NetworkBehaviour
             targetWorldHeight = Mathf.Min(targetWorldHeight, clearance);
         }
 
+        // The lintel of a doorway stops him before it is above him, so what hangs right around him counts too.
+        float reach = characterController.radius * scale + LintelReach;
+        for (int i = 0; i < LintelDirections; i++)
+        {
+            Vector3 way = Quaternion.AngleAxis(i * 360f / LintelDirections, Vector3.up) * Vector3.forward;
+            targetWorldHeight = Mathf.Min(
+                targetWorldHeight, HeadroomTowards(floorY, way, reach, scan) - headClearanceMargin);
+        }
+
         // Never degenerate (must still comfortably enclose the capped radius) and never taller than natural.
         float minWorldHeight = characterController.radius * scale * 2.2f;
         targetWorldHeight = Mathf.Clamp(targetWorldHeight, Mathf.Max(0.3f, minWorldHeight), fullWorldHeight);
@@ -273,6 +290,35 @@ public class ClownDynamicScale : NetworkBehaviour
         characterController.height = localHeight;
         Vector3 c = characterController.center;
         characterController.center = new Vector3(c.x, _feetLocalY + localHeight * 0.5f, c.z);
+    }
+
+    /// <summary>
+    /// Room between the floor and the lowest thing that hangs over the next metres in a direction, up to the first wall
+    /// that way; infinite in the open.
+    /// </summary>
+    float HeadroomTowards(float floorY, Vector3 way, float meters, float scan)
+    {
+        Vector3 feet = new Vector3(transform.position.x, floorY, transform.position.z);
+        if (Physics.Raycast(feet + Vector3.up, way, out RaycastHit wall, meters, environmentMask, QueryTriggerInteraction.Ignore))
+            meters = wall.distance;
+        if (meters < 0.1f)
+            return float.PositiveInfinity;
+
+        // A strip along the way, swept upwards: a thin lintel would slip between single rays. It starts at the lowest
+        // height that is walkable at all, so a table top is not taken for a lintel.
+        const float halfThickness = 0.02f;
+        Vector3 strip = feet + way * (meters * 0.5f) + Vector3.up * (LowestPassage - halfThickness);
+        return Physics.BoxCast(
+            strip,
+            new Vector3(0.05f, halfThickness, meters * 0.5f - 0.02f),
+            Vector3.up,
+            out RaycastHit hit,
+            Quaternion.LookRotation(way),
+            scan,
+            environmentMask,
+            QueryTriggerInteraction.Ignore)
+            ? hit.point.y - floorY
+            : float.PositiveInfinity;
     }
 
     void EnsureBones()
@@ -515,6 +561,19 @@ public class ClownDynamicScale : NetworkBehaviour
                 float aboveFloor = hit.point.y - floorY;
                 if (aboveFloor < ceilingAboveFloor)
                     ceilingAboveFloor = aboveFloor;
+                found = true;
+            }
+        }
+
+        // The doorway he is walking up to counts already, so that he ducks before it and not inside it.
+        Vector3 walking = characterController != null ? characterController.velocity : Vector3.zero;
+        walking.y = 0f;
+        if (walking.sqrMagnitude > 0.25f)
+        {
+            float headroom = HeadroomTowards(floorY, walking.normalized, walking.magnitude * DuckAheadSeconds, scan);
+            if (!float.IsInfinity(headroom))
+            {
+                ceilingAboveFloor = Mathf.Min(ceilingAboveFloor, headroom);
                 found = true;
             }
         }

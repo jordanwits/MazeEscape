@@ -182,21 +182,11 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     [SerializeField, Min(0.05f)] float propStuckNudgeMaxRadius = 2.1f;
     [SerializeField, Min(0.25f)] float propStuckNavSampleRadius = 3.5f;
 
-    [Header("Chase corridor centering")]
-    [Tooltip(
-        "While chasing, steer toward the middle of the hallway instead of letting the baked NavMesh path hug "
-            + "the inside corners. The string-pulled path runs tight against corners, so the body clips the walls "
-            + "and hangs on them. Probing the sides and leaning toward the open one keeps the Jailor off the walls "
-            + "before it grinds into them.")]
-    [SerializeField] bool chaseCenterInCorridor = true;
-    [Tooltip("Gap (m, on top of the Jailor's own scaled radius) it tries to keep from a side wall while chasing. Also the sideways probe reach.")]
-    [SerializeField, Min(0f)] float chaseWallSideClearance = 0.9f;
-    [Tooltip("How far ahead (m) to also probe so the Jailor widens its line BEFORE it reaches the corner the path is cutting.")]
-    [SerializeField, Min(0f)] float chaseWallLookAhead = 1.4f;
-    [Tooltip("Max fraction of chase speed redirected sideways toward the open side (1 ≈ a 45° lean toward center).")]
-    [SerializeField, Range(0f, 1f)] float chaseCenterSteerStrength = 0.65f;
-    [Tooltip("Height (m) above the feet at which the left/right clearance rays are cast.")]
-    [SerializeField, Min(0f)] float chaseWallProbeHeight = 1f;
+    [Header("Keeping off the walls")]
+    [Tooltip("Room (m) he leaves between his body and the walls wherever he walks, corners included. In a hall too narrow for it he takes the middle.")]
+    [SerializeField, Min(0f)] float wallGap = 0.9f;
+    [Tooltip("Closing in on a player he takes the straight line: the gap shrinks from the first of these distances (m) and is gone at the second.")]
+    [SerializeField] Vector2 wallGapChaseFade = new Vector2(6f, 2.5f);
 
     [Header("Pit recovery")]
     [Tooltip(
@@ -470,6 +460,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     float _nextPatrolRepathAllowedTime;
     readonly Queue<Vector3> _recentPatrolDestinations = new();
     NavMeshPath _patrolPathScratch;
+    readonly HunterPathSteering _pathSteering = new();
     Vector3 _investigationPoint;
     bool _hasInvestigationPoint;
     bool _isLingerAtInvestigationPoint;
@@ -494,7 +485,6 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     float _pitStuckAccumulatedTime;
     float _nextPitStuckCheckTime;
     float _nextPitStuckRescueTime;
-    int _chaseWallIgnoreLayers;
 
     JailDeliveryPhase _jailDeliveryPhase;
     HingeInteractDoor _activeJailDoor;
@@ -534,7 +524,6 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         _staggerStateHash = Animator.StringToHash(staggerStateName);
         _jumpStateHash = Animator.StringToHash(jumpStateName);
         _carryJumpStateHash = Animator.StringToHash(carryJumpStateName);
-        _chaseWallIgnoreLayers = BuildActorLayerMask();
 
         // Registered from Awake/OnDestroy, NOT OnEnable/OnDisable: observers run this component DISABLED
         // (NetworkJailorAvatar.ApplyAuthorityState), and OnEnable/OnDisable registration meant the Jailor
@@ -547,20 +536,6 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
     void OnDestroy()
     {
         JailorAIRegistry.Unregister(this);
-    }
-
-    /// <summary>Layers the corridor-centering probe must ignore — players and other enemies are not "walls".</summary>
-    static int BuildActorLayerMask()
-    {
-        int mask = 0;
-        string[] actorLayers = { "Player", EnemyLayerName, JailorLayerName, "Clown" };
-        for (int i = 0; i < actorLayers.Length; i++)
-        {
-            int layer = LayerMask.NameToLayer(actorLayers[i]);
-            if (layer >= 0)
-                mask |= 1 << layer;
-        }
-        return mask;
     }
 
     void EnsurePatrolPathScratch()
@@ -1423,6 +1398,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             return false;
 
         Vector3 origin = transform.position;
+        EnsurePatrolPathScratch();
         float navRadius = Mathf.Max(0.5f, propStuckNavSampleRadius);
         int attempts = Mathf.Max(3, propStuckSampleAttempts);
 
@@ -1470,6 +1446,10 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             Vector3 deltaFlat = hit.position - origin;
             deltaFlat.y = 0f;
             if (deltaFlat.sqrMagnitude < 0.007f)
+                continue;
+
+            // The nearest floor to a point inside a wall can be the next hall. He gets round a prop, never through a wall.
+            if (!HunterPathSteering.IsShortWalk(navMeshAgent, navMeshAgent.nextPosition, hit.position, rMax * 2f, _patrolPathScratch))
                 continue;
 
             WarpTransformToNavMeshPoint(hit.position);
@@ -2011,14 +1991,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             }
         }
 
-        Vector3 desiredVelocity = navMeshAgent.velocity.sqrMagnitude > 0.0001f
-            ? navMeshAgent.velocity
-            : navMeshAgent.desiredVelocity;
-        desiredVelocity.y = 0f;
-        if (desiredVelocity.sqrMagnitude > patrolSpeed * patrolSpeed)
-            desiredVelocity = desiredVelocity.normalized * patrolSpeed;
-
-        return desiredVelocity;
+        return SteerAlongPath(patrolSpeed, wallGap);
     }
 
     bool TrySetNextPatrolDestination()
@@ -2040,6 +2013,9 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
         _patrolStuckAccumulatedTime = 0f;
         return true;
     }
+
+    /// <summary>Metres of distance that going on ahead is worth over turning round, when he picks where to patrol next.</summary>
+    const float PatrolKeepGoingWeight = 6f;
 
     bool TryPickPatrolDestination(out Vector3 destination)
     {
@@ -2087,21 +2063,21 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             if (shouldAvoidRecent && IsNearRecentPatrolDestination(hit.position))
                 continue;
 
-            if (IsSealedJailInteriorDestination(hit.position))
+            Vector3 spot = HunterPathSteering.AwayFromWalls(navMeshAgent, hit.position, BodyRadius + wallGap);
+            if (IsSealedJailInteriorDestination(spot))
                 continue;
 
-            if (!TryHasReasonablePatrolPath(hit.position))
+            if (!TryHasReasonablePatrolPath(spot))
                 continue;
 
-            float directionalScore = flatDistance > 0.01f
-                ? Vector3.Dot(flatForward, flatTo / flatDistance)
-                : 0f;
-            float score = flatDistance + directionalScore * 2.5f;
+            // Where he would set off, not where the point lies: it may be ahead of him and the way there behind him.
+            Vector3 setOff = HunterPathSteering.SetOffDirection(_patrolPathScratch);
+            float score = flatDistance + Vector3.Dot(flatForward, setOff) * PatrolKeepGoingWeight;
             if (!found || score > bestScore)
             {
                 found = true;
                 bestScore = score;
-                bestCandidate = hit.position;
+                bestCandidate = spot;
             }
         }
 
@@ -2623,22 +2599,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             return Vector3.zero;
         }
 
-        Vector3 flatSteer = navMeshAgent.desiredVelocity;
-        flatSteer.y = 0f;
-        if (flatSteer.sqrMagnitude < 0.001f)
-        {
-            flatSteer = navMeshAgent.velocity;
-            flatSteer.y = 0f;
-        }
-
-        Vector3 desiredVelocity = flatSteer;
-        if (desiredVelocity.sqrMagnitude > carrySpeed * carrySpeed)
-            desiredVelocity = desiredVelocity.normalized * carrySpeed;
-
-        // Carrying makes the Jailor effectively wider (the dangling player), so keep it off the walls too.
-        desiredVelocity = ApplyChaseCorridorCentering(desiredVelocity);
-
-        return desiredVelocity;
+        return SteerAlongPath(carrySpeed, wallGap);
     }
 
     bool TryGetCarryDestination(out Vector3 destination)
@@ -3086,14 +3047,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             return Vector3.zero;
         }
 
-        Vector3 desiredVelocity = navMeshAgent.desiredVelocity;
-        if (desiredVelocity.sqrMagnitude < 0.0001f)
-            desiredVelocity = navMeshAgent.velocity;
-        desiredVelocity.y = 0f;
-        if (desiredVelocity.sqrMagnitude > patrolSpeed * patrolSpeed)
-            desiredVelocity = desiredVelocity.normalized * patrolSpeed;
-
-        return desiredVelocity;
+        return SteerAlongPath(patrolSpeed, wallGap);
     }
 
     bool TryGetJailExitDestination(out Vector3 destination)
@@ -3717,87 +3671,25 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             _nextDestinationRefreshTime = Time.time + Mathf.Max(0.02f, destinationRefreshInterval);
         }
 
-        Vector3 desiredVelocity = navMeshAgent.velocity.sqrMagnitude > 0.0001f
-            ? navMeshAgent.velocity
-            : navMeshAgent.desiredVelocity;
-        desiredVelocity.y = 0f;
-        if (desiredVelocity.sqrMagnitude > moveSpeed * moveSpeed)
-            desiredVelocity = desiredVelocity.normalized * moveSpeed;
-
-        // Lean the path-following velocity toward the centre of the hall so the body doesn't clip corners.
-        desiredVelocity = ApplyChaseCorridorCentering(desiredVelocity);
-
-        return desiredVelocity;
+        return SteerAlongPath(moveSpeed, ChaseWallGap());
     }
 
-    /// <summary>
-    /// Biases the chase velocity toward the centre of the corridor. The baked NavMesh path string-pulls tight
-    /// against inside corners; with the Jailor's body wider than the baked clearance, that line clips the wall
-    /// and the CharacterController hangs for a beat. Probing left/right at the body and a look-ahead point and
-    /// leaning toward whichever side has more room keeps speed constant, so the Jailor still closes on the
-    /// target — just down the middle of the hall.
-    /// </summary>
-    Vector3 ApplyChaseCorridorCentering(Vector3 desiredVelocity)
+    /// <summary>Velocity along the agent's path, led down the middle of the halls (<see cref="HunterPathSteering"/>).</summary>
+    Vector3 SteerAlongPath(float maxSpeed, float gap)
     {
-        if (!chaseCenterInCorridor)
-            return desiredVelocity;
-
-        Vector3 flat = desiredVelocity;
-        flat.y = 0f;
-        float speed = flat.magnitude;
-        if (speed < 0.05f)
-            return desiredVelocity;
-
-        Vector3 dir = flat / speed;
-        Vector3 right = Vector3.Cross(Vector3.up, dir);
-        if (right.sqrMagnitude < 1e-4f)
-            return desiredVelocity;
-        right.Normalize();
-
-        float jailorRadius = 0.5f;
-        if (characterController != null)
-        {
-            float lossy = Mathf.Max(transform.lossyScale.x, transform.lossyScale.z);
-            jailorRadius = characterController.radius * Mathf.Max(0.01f, lossy);
-        }
-
-        float probe = jailorRadius + Mathf.Max(0f, chaseWallSideClearance);
-        // Walls/props only — don't steer away from the player or other actors (we WANT to reach the player).
-        int mask = Physics.DefaultRaycastLayers & ~_chaseWallIgnoreLayers;
-
-        float leftClear = probe;
-        float rightClear = probe;
-        AccumulateSideClearance(transform.position, right, probe, mask, ref leftClear, ref rightClear);
-        if (chaseWallLookAhead > 0.01f)
-            AccumulateSideClearance(
-                transform.position + dir * chaseWallLookAhead, right, probe, mask, ref leftClear, ref rightClear);
-
-        float imbalance = rightClear - leftClear; // + => more room to the right
-        if (Mathf.Abs(imbalance) < 0.01f)
-            return desiredVelocity;
-
-        float lateral = Mathf.Clamp(imbalance / probe, -1f, 1f) * chaseCenterSteerStrength;
-        Vector3 steered = dir + right * lateral;
-        if (steered.sqrMagnitude < 1e-4f)
-            return desiredVelocity;
-
-        return steered.normalized * speed; // keep full speed, just biased toward the open side
+        float currentSpeed = new Vector2(_horizontalVelocity.x, _horizontalVelocity.z).magnitude;
+        return _pathSteering.Steer(navMeshAgent, transform, currentSpeed, maxSpeed, BodyRadius, gap);
     }
 
-    /// <summary>
-    /// Casts a left and right ray from <paramref name="origin"/> (lifted to the probe height) and records the
-    /// nearest wall distance on each side, so the closer wall pulls the Jailor away from it.
-    /// </summary>
-    void AccumulateSideClearance(Vector3 origin, Vector3 right, float probe, int mask, ref float leftClear, ref float rightClear)
-    {
-        origin += Vector3.up * Mathf.Max(0f, chaseWallProbeHeight);
+    /// <summary>Right behind a player the straight line counts for more than the distance from the wall.</summary>
+    float ChaseWallGap() =>
+        wallGap * Mathf.InverseLerp(
+            wallGapChaseFade.y, wallGapChaseFade.x, Vector3.Distance(transform.position, _target.position));
 
-        if (Physics.Raycast(origin, right, out RaycastHit rightHit, probe, mask, QueryTriggerInteraction.Ignore))
-            rightClear = Mathf.Min(rightClear, rightHit.distance);
-
-        if (Physics.Raycast(origin, -right, out RaycastHit leftHit, probe, mask, QueryTriggerInteraction.Ignore))
-            leftClear = Mathf.Min(leftClear, leftHit.distance);
-    }
+    /// <summary>World radius of his capsule.</summary>
+    float BodyRadius =>
+        (characterController != null ? characterController.radius : 0.5f)
+        * Mathf.Max(0.01f, transform.lossyScale.x, transform.lossyScale.z);
 
     void EnterIdle()
     {
@@ -4031,13 +3923,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
                 }
             }
 
-            Vector3 searchVelocity = navMeshAgent.velocity.sqrMagnitude > 0.0001f
-                ? navMeshAgent.velocity
-                : navMeshAgent.desiredVelocity;
-            searchVelocity.y = 0f;
-            if (searchVelocity.sqrMagnitude > patrolSpeed * patrolSpeed)
-                searchVelocity = searchVelocity.normalized * patrolSpeed;
-            return searchVelocity;
+            return SteerAlongPath(patrolSpeed, wallGap);
         }
 
         Vector3 targetPoint = _investigationPoint;
@@ -4092,14 +3978,7 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             return Vector3.zero;
         }
 
-        float approachSpeed = InvestigationMoveSpeed;
-        Vector3 desiredVelocity = navMeshAgent.velocity.sqrMagnitude > 0.0001f
-            ? navMeshAgent.velocity
-            : navMeshAgent.desiredVelocity;
-        desiredVelocity.y = 0f;
-        if (desiredVelocity.sqrMagnitude > approachSpeed * approachSpeed)
-            desiredVelocity = desiredVelocity.normalized * approachSpeed;
-        return desiredVelocity;
+        return SteerAlongPath(InvestigationMoveSpeed, wallGap);
     }
 
     bool TryPickInvestigationSearchDestination(out Vector3 destination)
@@ -4116,18 +3995,19 @@ public class JailorAI : MonoBehaviour, IBlindableEnemy, ILurableEnemy
             if (!NavMesh.SamplePosition(raw, out NavMeshHit hit, Mathf.Max(1f, radius * 0.8f), NavMesh.AllAreas))
                 continue;
 
-            Vector3 flatDelta = hit.position - transform.position;
+            Vector3 spot = HunterPathSteering.AwayFromWalls(navMeshAgent, hit.position, BodyRadius + wallGap);
+            Vector3 flatDelta = spot - transform.position;
             flatDelta.y = 0f;
             if (flatDelta.magnitude < minDistance)
                 continue;
 
-            if (IsSealedJailInteriorDestination(hit.position))
+            if (IsSealedJailInteriorDestination(spot))
                 continue;
 
-            if (!TryHasReasonablePatrolPath(hit.position))
+            if (!TryHasReasonablePatrolPath(spot))
                 continue;
 
-            destination = hit.position;
+            destination = spot;
             return true;
         }
 
