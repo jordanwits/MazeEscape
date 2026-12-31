@@ -85,22 +85,13 @@ public static class CharacterGripMath
     }
 
     /// <summary>
-    /// Where a hand-socket item ends up in the hand, from the grip's socket and the item's own numbers (same steps as
-    /// <see cref="GrabbableInventoryItem.ApplyHandSocketHeldPose"/>). Hand axes, metres at scale 1.
-    /// </summary>
-    public static Pose ItemInHand(Pose socket, Quaternion gripPointRotation, Vector3 rotationOffsetEuler, Vector3 gripPoint)
-    {
-        Quaternion rotation = socket.rotation * Inverse(gripPointRotation) * FromEuler(rotationOffsetEuler);
-        return new Pose(socket.position - rotation * gripPoint, rotation);
-    }
-
-    /// <summary>
     /// The seating code measures from socket to item in plain metres. On a player whose root is scaled, the hand and the
     /// item's mesh shrink or grow but that distance does not, so the socket has to make up for it. Zero at scale 1.
     /// </summary>
-    public static Vector3 SocketShiftForScale(float scale, Quaternion itemInHand, Vector3 gripPoint)
+    /// <param name="gripPointInHand">From the item's origin to its grip point, in the hand's axes, metres.</param>
+    public static Vector3 SocketShiftForScale(float scale, Vector3 gripPointInHand)
     {
-        return itemInHand * gripPoint * (1f / scale - 1f);
+        return scale > 1e-4f ? gripPointInHand * (1f / scale - 1f) : Vector3.zero;
     }
 
     /// <summary>
@@ -128,6 +119,31 @@ public static class CharacterGripMath
     public static float ForearmShare(float roll, float maxWristRoll)
     {
         return roll - Mathf.Clamp(roll * 0.5f, -maxWristRoll, maxWristRoll);
+    }
+
+    /// <summary>
+    /// The turn of the shoulder bone (world) that brings a target within reach of the arm, with the elbow still a little
+    /// bent. None while the arm is long enough.
+    /// </summary>
+    public static Quaternion ShoulderTurn(Vector3 collar, Vector3 shoulder, Vector3 elbow, Vector3 wrist, Vector3 target, float maxTurn)
+    {
+        float reach = ((elbow - shoulder).magnitude + (wrist - elbow).magnitude) * 0.97f;
+        if ((target - shoulder).sqrMagnitude <= reach * reach)
+            return Quaternion.identity;
+
+        Vector3 bone = shoulder - collar;
+        Vector3 toTarget = target - collar;
+        float length = bone.magnitude;
+        float distance = toTarget.magnitude;
+        Vector3 axis = Vector3.Cross(bone, toTarget);
+        float size = axis.magnitude;
+        if (size < 1e-6f)
+            return Quaternion.identity;
+
+        // Triangle collar - shoulder - target: the angle at the collar that leaves exactly one arm's length to the target.
+        float now = Mathf.Atan2(size, Vector3.Dot(bone, toTarget));
+        float wanted = Mathf.Acos(Mathf.Clamp((length * length + distance * distance - reach * reach) / (2f * length * distance), -1f, 1f));
+        return Turn(axis / size, Mathf.Clamp(now - wanted, 0f, maxTurn));
     }
 
     /// <summary>

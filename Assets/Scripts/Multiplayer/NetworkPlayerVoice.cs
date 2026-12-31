@@ -34,6 +34,8 @@ public class NetworkPlayerVoice : NetworkBehaviour
     /// <summary>Cached because <see cref="_networkObject"/> is gone by the time we unsubscribe.</summary>
     ulong _voiceOwnerClientId;
     PlayerHealth _speakerHealth;
+    /// <summary>Characters whose face can talk; null for the others.</summary>
+    VoiceMouth _mouth;
 
     public override void OnNetworkSpawn()
     {
@@ -60,6 +62,7 @@ public class NetworkPlayerVoice : NetworkBehaviour
                 anchor = transform;
             _remoteOutput = new VoicePlaybackStream(anchor.gameObject, minHearingDistance, maxHearingDistance);
             _speakerHealth = GetComponent<PlayerHealth>();
+            _mouth = GetComponentInChildren<VoiceMouth>(true);
             UpdateGhostVoice();
 
             // This player's slot in the local voice mix (lobby crew roster, pause-menu CREW card); survives the level switch.
@@ -100,6 +103,8 @@ public class NetworkPlayerVoice : NetworkBehaviour
         {
             UpdateGhostVoice();
             _remoteOutput?.Tick();
+            if (_mouth != null)
+                _mouth.Follow(_remoteOutput, _speakerHealth != null && _speakerHealth.IsDead);
             return;
         }
         if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening)

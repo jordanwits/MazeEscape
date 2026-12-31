@@ -141,7 +141,7 @@ public class HarmonicaItem : GrabbableInventoryItem
         Quaternion face = Quaternion.LookRotation(forward.normalized, up.normalized);
         Vector3 local = (own ? mouthFrame.MouthInFace : mouthInFace)
             + new Vector3(lateralShift, 0f, _mouthpieceDepth - lipPress)
-            + (firstPersonView ? firstPersonOffsetInFace : Vector3.zero);
+            + (firstPersonView ? firstPersonOffsetInFace + (own ? mouthFrame.FirstPersonShiftInFace : Vector3.zero) : Vector3.zero);
         position = head.position + face * local;
         // Root frame: +X away from the face (so the holes on -X face the mouth), +Y up, +Z to the player's left.
         rotation = face * Quaternion.Euler(0f, -90f, 0f);

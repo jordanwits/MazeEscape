@@ -8,6 +8,10 @@ using UnityEngine;
 /// </summary>
 public class CharacterGripArm
 {
+    /// <summary>How far the shoulder may come along when the arm alone is too short, radians.</summary>
+    const float MaxShoulderTurn = 20f * Mathf.Deg2Rad;
+
+    readonly Transform _shoulder; // may be missing; then it just does not help
     readonly Transform _upperArm;
     readonly Transform _forearm;
     readonly Transform[] _fingers;
@@ -16,8 +20,9 @@ public class CharacterGripArm
 
     public Transform Hand { get; }
 
-    CharacterGripArm(Transform upperArm, Transform forearm, Transform hand, Transform[] fingers, Quaternion handRest)
+    CharacterGripArm(Transform shoulder, Transform upperArm, Transform forearm, Transform hand, Transform[] fingers, Quaternion handRest)
     {
+        _shoulder = shoulder;
         _upperArm = upperArm;
         _forearm = forearm;
         Hand = hand;
@@ -38,16 +43,20 @@ public class CharacterGripArm
 
         var byName = new Dictionary<string, Transform>();
         foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
-            byName[t.name] = t;
+        {
+            if (!byName.ContainsKey(t.name))
+                byName.Add(t.name, t);
+        }
 
         var fingers = new Transform[bones.fingers.Length];
+        byName.TryGetValue(bones.shoulder ?? "", out Transform shoulder);
         Transform upperArm = Take(byName, bones.upperArm, ref missing);
         Transform forearm = Take(byName, bones.forearm, ref missing);
         Transform hand = Take(byName, bones.hand, ref missing);
         for (int i = 0; i < fingers.Length; i++)
             fingers[i] = Take(byName, bones.fingers[i], ref missing);
 
-        return missing == null ? new CharacterGripArm(upperArm, forearm, hand, fingers, bones.handRest) : null;
+        return missing == null ? new CharacterGripArm(shoulder, upperArm, forearm, hand, fingers, bones.handRest) : null;
     }
 
     static Transform Take(Dictionary<string, Transform> byName, string bone, ref string missing)
@@ -71,11 +80,21 @@ public class CharacterGripArm
         Hand.rotation = CharacterGripMath.Inverse(later) * final;
     }
 
-    /// <summary>Brings the hand to a place in the world with a two-bone bend of the arm; the elbow stays on its side.</summary>
+    /// <summary>
+    /// Brings the hand to a place in the world with a two-bone bend of the arm; the elbow stays on its side. If the place
+    /// is out of reach, the shoulder comes forward first, as it does on a person.
+    /// </summary>
     public void PlaceHand(Vector3 position, Quaternion rotation, float weight, float maxWristRoll)
     {
         Vector3 target = Vector3.Lerp(Hand.position, position, weight);
         Quaternion final = CharacterGripMath.Blend(Hand.rotation, rotation, weight);
+        if (_shoulder != null)
+        {
+            // With the weight, because an arm that hangs straight counts as too short even for the place where its hand is.
+            _shoulder.rotation = CharacterGripMath.ShoulderTurn(_shoulder.position, _upperArm.position, _forearm.position,
+                Hand.position, target, MaxShoulderTurn * weight) * _shoulder.rotation;
+        }
+
         if (CharacterGripMath.TwoBone(_upperArm.position, _forearm.position, Hand.position, target,
                 out Quaternion upperTurn, out Quaternion lowerTurn))
         {
@@ -90,6 +109,9 @@ public class CharacterGripArm
     /// <summary>Bends the fingers from what the clip made of them towards the grip, which itself may lie between two.</summary>
     public void BendFingers(Quaternion[] grip, Quaternion[] towards, float between, float weight)
     {
+        if (grip == null || grip.Length < _fingers.Length)
+            return;
+
         for (int i = 0; i < _fingers.Length; i++)
         {
             Quaternion rotation = towards != null ? CharacterGripMath.Blend(grip[i], towards[i], between) : grip[i];

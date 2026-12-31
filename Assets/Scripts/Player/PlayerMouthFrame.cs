@@ -22,7 +22,12 @@ public class PlayerMouthFrame : MonoBehaviour
              + "z = forward), metres: the lip line, or for a covered mouth the outside of whatever covers it.")]
     [SerializeField] Vector3 mouthInFace = new Vector3(0f, 0.015f, 0.150f);
 
+    [Tooltip("Added to the harmonica's own first-person offset (face axes, metres), for a character whose view camera sits "
+             + "higher or further ahead than his eyes. Only his own view uses it; teammates see the harmonica at the mouth.")]
+    [SerializeField] Vector3 firstPersonShiftInFace;
+
     public Vector3 FaceForwardInHead => faceForwardInHead;
     public Vector3 FaceUpInHead => faceUpInHead;
     public Vector3 MouthInFace => mouthInFace;
+    public Vector3 FirstPersonShiftInFace => firstPersonShiftInFace;
 }

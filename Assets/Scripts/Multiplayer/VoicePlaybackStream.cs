@@ -228,6 +228,24 @@ public sealed class VoicePlaybackStream
         WriteFrame(frame, count, slot);
     }
 
+    /// <summary>The play head, in samples since the ring started (absolute, never wraps). For <see cref="VoiceMouth"/>.</summary>
+    public long PlayedSamples => _played;
+
+    /// <summary>Speech is queued or playing.</summary>
+    public bool HasQueuedAudio => _active;
+
+    /// <summary>
+    /// Copies the block with this absolute number (position / 320) out of the ring, before it is heard. False if it has
+    /// not been written (yet) or has been played and cleared.
+    /// </summary>
+    public bool TryCopyBlock(long block, float[] samples)
+    {
+        long from = block * Block;
+        if (_clip == null || from < _cleared || from + Block > _writtenEnd)
+            return false;
+        return _clip.GetData(samples, (int)(from % RingSamples));
+    }
+
     void WriteFrame(short[] frame, int count, long slot)
     {
         int n = Mathf.Min(count, Block);

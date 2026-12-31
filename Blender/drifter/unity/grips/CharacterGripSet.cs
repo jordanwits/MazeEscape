@@ -15,6 +15,7 @@ public class CharacterGripSet : ScriptableObject
     [Serializable]
     public class ArmBones
     {
+        public string shoulder;
         public string upperArm;
         public string forearm;
         public string hand;
@@ -28,7 +29,8 @@ public class CharacterGripSet : ScriptableObject
     public class Socket
     {
         public string name;
-        public Pose pose;
+        public Vector3 position;
+        public Quaternion rotation;
     }
 
     [Serializable]
@@ -47,21 +49,25 @@ public class CharacterGripSet : ScriptableObject
         [Header("Right hand")]
         [Tooltip("The socket the item's grip point is seated on, and where it has to be while this item is held (hand). Empty for an item that is not seated on the hand.")]
         public string socketName;
-        public Pose socket;
-        [Tooltip("Off for sword and crowbar, which swing with their clips, and where something else turns the hand.")]
+        public Vector3 socketPosition;
+        public Quaternion socketRotation;
+        [Tooltip("Off for sword and crowbar, which swing with their clips, and where something else turns the hand (harmonica at the mouth, lobby).")]
         public bool turnsHand;
         [Tooltip("Rotation the hand has to end with, in the player's axes, looking level.")]
         public Quaternion handInPlayer;
         [Tooltip("Local rotations of the finger bones, order ArmBones.fingers. Empty = leave the hand alone.")]
         public Quaternion[] right;
-        [Tooltip("The hand belongs at a fixed place on the item (StarBall).")]
+        [Tooltip("The hand belongs at a fixed place on the item (StarBall, which hangs in front of the chest).")]
         public bool rightOnItem;
-        public Pose rightHandInItem;
+        public Vector3 rightHandPosition;
+        public Quaternion rightHandRotation;
 
         [Header("Left hand")]
         public Quaternion[] left;
         public bool leftOnItem;
-        public Pose leftHandInItem;
+        [Tooltip("Hand bone in the item's axes; metres with the item's own scale already in them.")]
+        public Vector3 leftHandPosition;
+        public Quaternion leftHandRotation;
     }
 
     [Tooltip("Mark of the hand mesh the grips were solved on. A changed hand needs new grips.")]

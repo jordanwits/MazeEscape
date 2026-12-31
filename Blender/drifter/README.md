@@ -67,12 +67,16 @@ line by line. `talk_video.py voice.wav out.mp4` shows the result.
 
 ## Unity
 
-- Cloth: Render Face Front. Skin: standard. `Drifter_Fray` (loose threads): the Cloth textures, alpha clipping at 0.5, Render Face Both,
-  "Mip Maps Preserve Coverage" on the cloth base colour.
-- Import with BlendShapes on and Blend Shape Normals set to Import.
-- `PlayerFootIK` foot sole height about 0.107 for these boots (calculated, not tested).
-- The Fit shapes need a small script after animation and IK (rule in `Drifter_drive.json`), the same weight on body and arms.
-- `unity/` holds what is ready for the import, all outside `Assets` on purpose: `VoiceMouth*.cs` + `voice_patch.py` are finished and tested outside Unity;
-  `grips/` is **only begun** and untested; `notes/` has the plan for the hold poses (`HOLDS_PLAN.md`) and the two hand-overs. Their paths into
-  temporary folders are out of date; everything they name now lies in this folder.
-- Nothing of this has been seen in Unity yet.
+In the game since 2026-12-30: `Assets/Characters/Drifter/` (model, textures, materials, grips, clothes rules),
+`Assets/Prefabs/Characters/Player_Drifter.prefab` and `Drifter.prefab` (lobby figure), first place in the lobby.
+
+- **After every new export:** menu Tools > Players > Set Up Drifter From Blender Export (`Assets/Editor/DrifterModelSetup.cs`, about
+  15 seconds, can be repeated). First copy the new `Drifter.fbx` and the six textures over the ones in `Assets/Characters/Drifter/`; it reads
+  `Drifter_holds.json` and `Drifter_drive.json` from `Blender/export/drifter/` itself. It sets the import options, avatar, materials, grips,
+  both prefabs, the lobby picture and the network registration. Changes made by hand to his prefabs are lost.
+- His prefabs are copies of `Player_Tourist_Teal` / `Tourist_Teal` with bones, meshes and avatar exchanged (same bone names), so anything
+  new on the Tourists' prefabs reaches him the next time the menu entry runs.
+- `CharacterGripPose` puts his fingers and wrist on the held item, `HeldItemHandSocketFollow` then seats the item, `CharacterGripLeftHand` adds
+  the left hand, `CharacterClothFit` last sets the 19 clothes shapes from the joint angles. `VoiceMouth` moves the five mouth shapes with
+  the voice chat, for teammates only: his own mouth does not move in his own mirrors.
+- `unity/grips` and `unity/cloth` hold the same scripts with tests that run without Unity (`test/`).

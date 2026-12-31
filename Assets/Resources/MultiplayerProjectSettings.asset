@@ -12,15 +12,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c59e67ff83ce44d3b11118b3a5c7162c, type: 3}
   m_Name: MultiplayerProjectSettings
   m_EditorClassIdentifier: 
-  playerPrefab: {fileID: 2252144926939961713, guid: 7dac8aa4ef419b84c8439205123bf1ce, type: 3}
+  playerPrefab: {fileID: 2252144926939961713, guid: 4b09f029821d7064187ec201542a1d9c, type: 3}
   levelStartPosition: {x: -12.549, y: 1.01, z: -8.656}
   levelStartEulerAngles: {x: 0, y: 3.262, z: 0}
   deathCamSeconds: 3
   lobbyCharacters:
   - displayName: DRIFTER
-    playerPrefab: {fileID: 2252144926939961713, guid: 7dac8aa4ef419b84c8439205123bf1ce, type: 3}
-    portrait: {fileID: 21300000, guid: c82a4521a3d85cb48af9e37571c19678, type: 3}
-    menuPreviewPrefab: {fileID: 3783532902745437931, guid: a4f062a7cd4320e4cbf1addc51f1cc51, type: 3}
+    playerPrefab: {fileID: 2252144926939961713, guid: 4b09f029821d7064187ec201542a1d9c, type: 3}
+    portrait: {fileID: 21300000, guid: 2e14720b4f9391e45acffbb24677221f, type: 3}
+    menuPreviewPrefab: {fileID: 3783532902745437931, guid: 53653de5215201b48a7f42e800896f6c, type: 3}
   - displayName: SCOUT
     playerPrefab: {fileID: 3565212720802626255, guid: 709fb7badca8b6c489c2c55bbc8206c7, type: 3}
     portrait: {fileID: 21300000, guid: 75a380e99c7329840bee2f9f897381c8, type: 3}
