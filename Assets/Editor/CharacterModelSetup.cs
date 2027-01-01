@@ -15,7 +15,7 @@ using UnityEngine.SceneManagement;
 /// player prefab and lobby figure. Safe to run again after every export. The prefabs start as copies of another
 /// character's, so everything that makes a player work comes from there; this script exchanges the body and what depends
 /// on its measurements. No other character is touched. One description per character: <see cref="DrifterModelSetup"/>,
-/// <see cref="NurseModelSetup"/>, <see cref="TruckerModelSetup"/>.
+/// <see cref="NurseModelSetup"/>, <see cref="TruckerModelSetup"/>, <see cref="BusinessmanModelSetup"/>.
 /// </summary>
 public sealed class CharacterModelSetup
 {
