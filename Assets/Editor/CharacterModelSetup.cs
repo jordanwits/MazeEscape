@@ -15,7 +15,7 @@ using UnityEngine.SceneManagement;
 /// player prefab and lobby figure. Safe to run again after every export. The prefabs start as copies of another
 /// character's, so everything that makes a player work comes from there; this script exchanges the body and what depends
 /// on its measurements. No other character is touched. One description per character: <see cref="DrifterModelSetup"/>,
-/// <see cref="NurseModelSetup"/>.
+/// <see cref="NurseModelSetup"/>, <see cref="TruckerModelSetup"/>.
 /// </summary>
 public sealed class CharacterModelSetup
 {
@@ -53,6 +53,8 @@ public sealed class CharacterModelSetup
     public float viewAboveEyes = 0.05f;
     /// <summary>Radii of the ragdoll's limbs, clothes included (4 of 5 points of each limb lie inside).</summary>
     public float upperArmRadius, forearmRadius, thighRadius, shinRadius;
+    /// <summary>Degrees both arms hang further out than in the shared animations, for a body too wide for them.</summary>
+    public float armSpread;
 
     string Folder => "Assets/Characters/" + name + "/";
     string ModelPath => Folder + "Models/" + name + ".fbx";
@@ -122,6 +124,7 @@ public sealed class CharacterModelSetup
             camera.transform.position = head.position + front * new Vector3(0.46f, 0.1f, 1.42f);
             camera.transform.LookAt(head.position + new Vector3(0f, 0.02f, 0f));
             camera.targetTexture = target;
+            camera.Render(); // the first picture after the editor starts stays empty
             for (int i = 0; i < 2; i++)
             {
                 camera.backgroundColor = i == 0 ? Color.black : Color.white;
@@ -330,6 +333,7 @@ public sealed class CharacterModelSetup
         {
             HumanDescription description = importer.humanDescription;
             description.human = template.human;
+            SpreadArms(copy.transform);
             description.skeleton = copy.GetComponentsInChildren<Transform>(true).Select(t => new SkeletonBone
             { name = t.name, position = t.localPosition, rotation = t.localRotation, scale = t.localScale }).ToArray();
             description.upperArmTwist = template.upperArmTwist;
@@ -353,6 +357,23 @@ public sealed class CharacterModelSetup
         foreach (SkinnedMeshRenderer skin in AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath).GetComponentsInChildren<SkinnedMeshRenderer>(true))
             report.AppendLine(skin.name + ": " + skin.sharedMesh.triangles.Length / 3 + " triangles, " + skin.sharedMesh.lodCount + " detail levels, "
                 + skin.sharedMesh.blendShapeCount + " shapes, materials " + string.Join(" ", skin.sharedMaterials.Select(m => m ? m.name : "NONE")));
+    }
+
+    /// <summary>
+    /// The animations say how far an arm hangs below the avatar's T-pose. With a T-pose whose arms point up a little, they
+    /// hang that much less. Only the avatar's description changes, not the model.
+    /// </summary>
+    void SpreadArms(Transform model)
+    {
+        if (armSpread == 0f)
+            return;
+        Dictionary<string, Transform> bones = Bones(model);
+        foreach (string side in new[] { "Left", "Right" })
+        {
+            Transform arm = bones[BonePrefix + side + "Arm"];
+            Vector3 along = bones[BonePrefix + side + "ForeArm"].position - arm.position;
+            arm.rotation = Quaternion.AngleAxis(armSpread, Vector3.Cross(along, Vector3.up)) * arm.rotation;
+        }
     }
 
     Avatar LoadAvatar() => AssetDatabase.LoadAllAssetsAtPath(ModelPath).OfType<Avatar>().Single();
